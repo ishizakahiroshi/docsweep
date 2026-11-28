@@ -194,7 +194,22 @@ def _print_triage_table(payload: dict, *, show: list[str]) -> None:
         print(f"{label:<10} {it.get('age_days', 0):>4}d  {it.get('project')}/{rel}{extra_s}")
 
 
-def _render_brief_human(result) -> str:
+def _brief_pick_path(path: str, project: str, config) -> str:
+    """Show the selected file relative to its project, not the caller's cwd."""
+    from ...scan import detect_project_for_path
+
+    target = Path(path)
+    try:
+        root = detect_project_for_path(target, config)
+        if root is not None and root.name == project:
+            return target.relative_to(root).as_posix()
+    except (OSError, RuntimeError, ValueError):
+        # An unavailable root must not turn an otherwise valid brief into an error.
+        pass
+    return path
+
+
+def _render_brief_human(result, *, config) -> str:
     """brief の人間向け 1 画面出力。CLI と Web で共通のフォーマット感を持つ。
 
     文言は表示言語（``t()``）で引く。言語を引数で受けない（固定の既定値を持たない）。
@@ -202,14 +217,26 @@ def _render_brief_human(result) -> str:
     lines: list[str] = []
     lines.append("docsweep brief")
     lines.append("=" * 40)
+    if not config.roots or (not result.projects and result.mode == "single"):
+        lines.append(t("cli_read.brief_check_scope"))
+        return "\n".join(lines)
+    if not result.projects:
+        lines.append(t("cli_read.brief_empty"))
     for proj in result.projects:
         lines.append("")
         lines.append(f"# {proj.project}  (open={proj.open_count}, stale={proj.stale_count})")
         if proj.today_pick:
             tp = proj.today_pick
             lines.append("")
-            lines.append(t("cli_read.brief_today_pick"))
-            lines.append(f"    {tp.get('state_label') or '[?]'} {tp.get('rel')}  ({proj.project})")
+            if proj.guidance == "pending":
+                lines.append(t("cli_read.brief_pending"))
+                lines.append(t("cli_read.brief_pending_pick"))
+            else:
+                lines.append(t("cli_read.brief_today_pick"))
+            display_path = tp.get("rel")
+            if tp.get("path"):
+                display_path = _brief_pick_path(tp["path"], proj.project, config)
+            lines.append(f"    {tp.get('state_label') or '[?]'} {display_path}  ({proj.project})")
             if tp.get("title"):
                 lines.append(f"    {tp['title']}")
             if tp.get("summary"):
@@ -218,7 +245,11 @@ def _render_brief_human(result) -> str:
             if score is not None:
                 lines.append(t("cli_read.score", score=score))
         else:
-            lines.append(t("cli_read.brief_no_pick"))
+            key = {
+                "empty": "cli_read.brief_empty",
+                "finished": "cli_read.brief_finished",
+            }.get(proj.guidance, "cli_read.brief_no_pick")
+            lines.append(t(key))
 
         if proj.co_running:
             lines.append("")
@@ -336,7 +367,7 @@ def cmd_brief(args: argparse.Namespace) -> int:
         print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
         return 0
 
-    print(_render_brief_human(result))
+    print(_render_brief_human(result, config=cfg))
 
     # 「続きやる?」プロンプト or --continue で即 context をクリップボードへ
     today_pick_path: str | None = None

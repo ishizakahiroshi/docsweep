@@ -43,9 +43,13 @@ class ProjectBrief:
     yesterday_done: list[dict] = field(default_factory=list)
     open_count: int = 0
     stale_count: int = 0
+    # Human CLI guidance only; keep the established JSON contract.
+    guidance: str | None = field(default=None, repr=False, compare=False)
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        data = asdict(self)
+        del data["guidance"]
+        return data
 
 
 @dataclass
@@ -134,6 +138,13 @@ def _build_for_project(
         yesterday_done=yesterday_dicts,
         open_count=len(open_recs),
         stale_count=stale_count,
+        guidance=(
+            "empty" if not records else
+            "finished" if all(r.state in {"done", "discarded"} for r in records) else
+            "pending" if open_recs and all(r.state == "pending" for r in open_recs)
+            and all(r.state in {"pending", "done", "discarded"} for r in records) else
+            None
+        ),
     )
 
 
