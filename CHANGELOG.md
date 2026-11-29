@@ -11,8 +11,9 @@
 - `undo` が、移動ログの行のうち、そのスキャンルート（か作業 queue の実体）の中の文書を指さない行を戻さないようにした。戻さなかった行は `failed` に出る。
 - プロジェクトの `.docsweep.yaml` から決まる archive 先を、そのプロジェクトか作業 queue の中に限った。
 - PyPI への公開を `v*` タグからだけにし、公開の前にタグ・`pyproject.toml` の版・CHANGELOG の節がそろっているかを確かめるようにした。
-- 作業 queue を symlink でプロジェクトの外へ出しているとき、その先を `undo` と archive 先の範囲に入れるのは、git に追跡されていない link で、プロジェクトやその祖先を指していないときだけにした。junction と、自分で作った symlink は今までどおり使える。
-
+- 作業 queue を link でプロジェクトの外へ出しているとき、その先を `undo` と archive 先・参照の書き換えの範囲に入れるのは、junction か、`~/.docsweep/config.yaml` の `trusted_queue_dirs` に書いた先への git に追跡されていない symlink のときだけにした。ファイルシステムのルート・ホーム・プロジェクト・スキャンルートや、それらの祖先を指す link は信じない。junction の queue は今までどおり使える。
+- 信じない link の先にある文書は、`sweep` / `promote` / `apply` で動かさない（失敗に出す）。
+- link が git に追跡されているかを確かめる `git ls-files` を、リポジトリの設定の fsmonitor・hooks を使わず、パスを字面どおりに読む形で呼ぶようにした。
 ### Fixed
 
 - `promote` と `apply --action promote|discard` が、archive 先を拒まれた文書のラベルを書き換えたままにしないようにした（移送先の確かめをラベルの書き換えより先に行う）。
@@ -20,6 +21,7 @@
 ### Changed
 
 - プロジェクトの `.docsweep.yaml` の `types:` に書いた `archive_dir` も、そのプロジェクトの中だけを指せる。
+- 作業 queue を symlink でプロジェクトの外へ出している場合は、その先のフォルダを `~/.docsweep/config.yaml` の `trusted_queue_dirs` に書く必要がある（書くまで、その queue の文書は移さず失敗に出る）。junction の queue は書かなくてよい。
 
 - プロジェクトの `.docsweep.yaml` の `archive_dir` に、絶対パスやプロジェクトの外を指す値を書くと、その文書は移さず失敗にする。プロジェクトの外へ移したいときは `~/.docsweep/config.yaml` の `archive_dir` に書く。
 - provenance は `~/.docsweep/config.yaml` でだけ有効にできる。プロジェクトの `.docsweep.yaml` では、無効にすること・`manager: repo` への委譲・台帳の場所の変更（そのプロジェクトか `~/.docsweep` の中の `.csv` だけ）ができる。

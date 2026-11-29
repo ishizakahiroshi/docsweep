@@ -774,8 +774,9 @@ def _check_project_archive_dir(project_dir: Path, archive_dir: str, config: Conf
     project の .docsweep.yaml は clone した他人のものでありうる。絶対パス・ドライブ付き・
     ``~``・``..`` での脱出と、commit されたリンクで外へ出る形を ValueError にする（呼び出し側は
     その文書だけを failed にする）。queue を junction / symlink で外へ出す既存の使い方は残すが、
-    その実体を足すのは、利用者が作った link と言えるとき（git に追跡された symlink でなく、
-    project やその祖先を指していない）だけにする（:mod:`docsweep.queue_trust`）。
+    その実体を足すのは、利用者が作った link と言えるとき（junction か、global config の
+    ``trusted_queue_dirs`` で宣言した先への git に追跡されていない symlink で、ルート・ホーム・
+    project・スキャンルートやその祖先を指していない）だけにする（:mod:`docsweep.queue_trust`）。
     """
     error = ValueError(t("engine.project_archive_dir_outside", archive_dir=archive_dir))
     try:
@@ -784,22 +785,53 @@ def _check_project_archive_dir(project_dir: Path, archive_dir: str, config: Conf
         raise error from exc
     try:
         dest = (project_dir / archive_dir).resolve()
-        bases = [project_dir.resolve()]
     except (OSError, RuntimeError) as exc:
         raise error from exc
+    if not any(dest == base or dest.is_relative_to(base) for base in _project_bases(project_dir, config)):
+        raise error
+
+
+def _project_bases(project_dir: Path, config: Config) -> list[Path]:
+    """project の中として書いてよい場所（project の実体と、信じてよい queue の実体）。"""
+    try:
+        bases = [project_dir.resolve()]
+    except (OSError, RuntimeError):
+        return []
     try:
         work_dir = project_work_settings(project_dir, config)[0]
-        queue_real = trusted_queue_target(project_dir, resolve_work_dir(project_dir, work_dir))
+        queue_real = trusted_queue_target(
+            project_dir, resolve_work_dir(project_dir, work_dir), config
+        )
     except (OSError, ValueError):
         queue_real = None
     if queue_real is not None:
         bases.append(queue_real)
-    if not any(dest == base or dest.is_relative_to(base) for base in bases):
-        raise error
+    return bases
+
+
+def _check_doc_source(doc: ScannedDoc, project_dir: Path, config: Config) -> None:
+    """移す文書そのものが、スキャンルート・project・信じてよい queue の実体の中かを確かめる。
+
+    scan は project の queue の link の中へ降りるので、信じない link の先の文書も拾う。
+    拾った文書を表示するのはよいが、そこから動かす（元の場所から消す）ことはしない。
+    """
+    try:
+        src = Path(doc.record.path).resolve()
+    except (OSError, RuntimeError) as exc:
+        raise ValueError(t("engine.doc_source_outside", path=doc.record.path)) from exc
+    bases = _project_bases(project_dir, config)
+    for root in config.roots:
+        try:
+            bases.append(Path(root).resolve())
+        except (OSError, RuntimeError):
+            continue
+    if not any(src == base or src.is_relative_to(base) for base in bases):
+        raise ValueError(t("engine.doc_source_outside", path=doc.record.path))
 
 
 def _archive_dir_for(doc: ScannedDoc, config: Config) -> str:
     project_dir = Path(doc.record.project_root)
+    _check_doc_source(doc, project_dir, config)
     if doc.type_def and doc.type_def.archive_dir:
         archive_dir = doc.type_def.archive_dir
         # types: を project の .docsweep.yaml で書いたときは、その archive_dir も project の中に限る。

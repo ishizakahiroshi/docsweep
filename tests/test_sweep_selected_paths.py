@@ -8,6 +8,7 @@ import pytest
 
 from docsweep.cli import main
 from docsweep.cli.parser import build_parser
+from docsweep.config import load_config
 from docsweep.engine import auto_sweep
 from test_archive_repo_refs import _cfg, _doc, _git, _put
 from test_archive_linked_queue import _directory_link
@@ -145,6 +146,13 @@ def test_configured_queue_lexical_path_is_valid_and_duplicate_is_not(tmp_path, l
         _directory_link(repo / "docs/local", physical.parent, link_kind)
     lexical = root / "docs/local/plan_linked.md"
     cfg = _cfg(root, tmp_path)
+    if link_kind == "symlink" and not linked_root:
+        # symlink の queue は、利用者が global config で行き先を宣言したときだけ信じる（junction は不要）。
+        global_path = tmp_path / "global.yaml"
+        global_path.write_text(
+            f"roots: []\ntrusted_queue_dirs: ['{physical.parent.as_posix()}']\n", encoding="utf-8"
+        )
+        cfg = load_config(explicit_roots=[str(root)], global_path=global_path)
     before = physical.read_bytes()
     result = auto_sweep(cfg, paths=[lexical], dry_run=True)
     assert not result.failed and len(result) == 1

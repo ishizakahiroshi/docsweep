@@ -1,9 +1,10 @@
 """queue の link の先を「書いてよい場所」に足すのは、利用者が作った link のときだけ。
 
-clone したリポジトリは symlink を commit できるので、queue（docs/local）の link が外を指して
-いても、それだけでは信じない。git に追跡された link と、project やその祖先を指す link の先は、
-undo と archive の移送先の範囲に入れない。利用者が自分で作った link（git に追跡されていない
-symlink・junction）は今までどおり使える。値はすべて合成。
+clone やコピーで来たリポジトリは symlink を持ち込めるので、queue（docs/local）の link が外を
+指していても、それだけでは信じない。symlink は、利用者の global config の ``trusted_queue_dirs``
+で宣言した先で、git に追跡されていないときだけ信じる。ルート・ホーム・project・スキャンルートや
+その祖先を指す link の先は、宣言があっても undo と archive の範囲に入れない。junction は
+宣言なしで今までどおり使える。値はすべて合成。
 """
 
 from __future__ import annotations
@@ -19,7 +20,12 @@ import pytest
 from docsweep.archive import move_log_path
 from docsweep.config import load_config
 from docsweep.engine import apply_action, auto_sweep, doc_for_path, promote_state
-from docsweep.queue_trust import queue_link_is_user_made, trusted_queue_target
+from docsweep.queue_trust import (
+    _git_command,
+    _tracked_by_git,
+    queue_link_is_user_made,
+    trusted_queue_target,
+)
 from docsweep.services.archive import undo_last_batch
 
 
@@ -58,9 +64,28 @@ def _git_repo(project: Path) -> None:
     _git(project, "config", "core.symlinks", "true")
 
 
-def _cfg(tmp_path: Path, root: Path, project_dir: Path | None = None):
+def _junction_or_skip(link: Path, target: Path) -> None:
+    if os.name != "nt":
+        pytest.skip("junction は Windows だけ")
+    result = subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True, text=True
+    )
+    if result.returncode != 0:
+        pytest.skip("directory junction creation is unavailable")
+
+
+def _cfg(
+    tmp_path: Path,
+    root: Path,
+    project_dir: Path | None = None,
+    *,
+    trusted: list[Path] | None = None,
+):
     global_path = tmp_path / "global.yaml"
-    global_path.write_text("roots: []\n", encoding="utf-8")
+    text = "roots: []\n"
+    if trusted:
+        text += "trusted_queue_dirs:\n" + "".join(f"  - '{p.as_posix()}'\n" for p in trusted)
+    global_path.write_text(text, encoding="utf-8")
     return load_config(
         explicit_roots=[str(root)], global_path=global_path, project_dir=project_dir
     )
@@ -180,14 +205,15 @@ def test_default_archive_through_a_git_tracked_queue_link_is_refused(tmp_path: P
     assert list(result) == []
 
 
-def test_archive_through_a_users_own_untracked_queue_link_still_works(tmp_path: Path) -> None:
+def test_archive_and_undo_through_a_junction_queue_still_work(tmp_path: Path) -> None:
+    """今の利用者の使い方（docs/local を junction で外へ出す）は、宣言なしで今までどおり使える。"""
     root = tmp_path / "root"
     project = root / "repo"
     _git_repo(project)
     (project / "docs").mkdir()
     outside = tmp_path / "drive" / "local"
     outside.mkdir(parents=True)
-    _directory_link(project / "docs" / "local", outside)
+    _junction_or_skip(project / "docs" / "local", outside)
     doc = _done_doc(outside / "plan_done.md")
     cfg = _cfg(tmp_path, root)
 
@@ -196,6 +222,122 @@ def test_archive_through_a_users_own_untracked_queue_link_still_works(tmp_path: 
     assert result.failed == []
     assert not doc.exists()
     assert (outside / "archive" / "plan_done.md").exists()
+
+    undone = undo_last_batch(config=cfg)
+
+    assert undone.failed == []
+    assert doc.exists()
+
+
+def test_archive_through_a_declared_untracked_symlink_queue_works(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    project = root / "repo"
+    _git_repo(project)
+    (project / "docs").mkdir()
+    outside = tmp_path / "drive" / "local"
+    outside.mkdir(parents=True)
+    _symlink_or_skip(project / "docs" / "local", outside)
+    doc = _done_doc(outside / "plan_done.md")
+    cfg = _cfg(tmp_path, root, trusted=[tmp_path / "drive"])
+
+    result = auto_sweep(cfg)
+
+    assert result.failed == []
+    assert not doc.exists()
+    assert (outside / "archive" / "plan_done.md").exists()
+
+
+@pytest.mark.parametrize("in_git", [True, False])
+def test_undeclared_symlink_queue_is_not_trusted(tmp_path: Path, in_git: bool) -> None:
+    """git に追跡されていない symlink でも、コピーで来たリポジトリ（git の外）でも、宣言が無ければ信じない。"""
+    root = tmp_path / "root"
+    project = root / "repo"
+    if in_git:
+        _git_repo(project)
+    else:
+        project.mkdir(parents=True)
+        (project / ".docsweep.yaml").write_text("work_dir: docs/local\n", encoding="utf-8")
+    (project / "docs").mkdir()
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    victim = outside / "settings.json"
+    victim.write_text('{"a": 1}\n', encoding="utf-8")
+    _symlink_or_skip(project / "docs" / "local", outside)
+    doc = _done_doc(outside / "plan_done.md")
+    cfg = _cfg(tmp_path, root)
+
+    result = auto_sweep(cfg)
+
+    assert doc.exists()
+    assert not (outside / "archive").exists()
+    assert list(result) == []
+    assert trusted_queue_target(project, project / "docs" / "local", cfg) is None
+
+    _write_log(root, _planted_batch(outside, victim))
+    undone = undo_last_batch(config=cfg)
+
+    assert victim.read_text(encoding="utf-8") == '{"a": 1}\n'
+    assert undone.restored == []
+
+
+def test_doc_behind_an_undeclared_symlink_queue_is_not_moved_into_the_project(
+    tmp_path: Path,
+) -> None:
+    """信じない link の先の文書は、project の中の archive 先へも動かさない（元の場所から消さない）。"""
+    root = tmp_path / "root"
+    project = root / "repo"
+    _git_repo(project)
+    (project / ".docsweep.yaml").write_text("archive_dir: archive\n", encoding="utf-8")
+    (project / "docs").mkdir()
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    _symlink_or_skip(project / "docs" / "local", outside)
+    doc = _done_doc(outside / "plan_done.md")
+    cfg = _cfg(tmp_path, root)
+
+    result = auto_sweep(cfg)
+
+    assert doc.exists()
+    assert not (project / "archive").exists()
+    assert list(result) == []
+    assert result.failed
+
+
+@pytest.mark.parametrize("target", ["home", "scan_root_parent"])
+def test_declared_symlink_queue_to_home_or_a_scan_root_ancestor_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    home = tmp_path / "home"
+    root = tmp_path / "work" / "root"
+    project = root / "repo"
+    project.mkdir(parents=True)
+    (project / ".docsweep.yaml").write_text("work_dir: docs/local\n", encoding="utf-8")
+    (project / "docs").mkdir()
+    home.mkdir()
+    monkeypatch.setattr("docsweep.queue_trust._home", lambda: home.resolve())
+    linked = home if target == "home" else root.parent
+    _symlink_or_skip(project / "docs" / "local", linked)
+    # 宣言が広くても、ホームとスキャンルートの祖先そのものは範囲に入れない。
+    cfg = _cfg(tmp_path, root, trusted=[tmp_path])
+
+    assert trusted_queue_target(project, project / "docs" / "local", cfg) is None
+
+
+def test_project_config_cannot_declare_trusted_queue_dirs(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    project = root / "repo"
+    project.mkdir(parents=True)
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (project / ".docsweep.yaml").write_text(
+        f"trusted_queue_dirs: ['{outside.as_posix()}']\n", encoding="utf-8"
+    )
+    (project / "docs").mkdir()
+    _symlink_or_skip(project / "docs" / "local", outside)
+    cfg = _cfg(tmp_path, root, project_dir=project)
+
+    assert cfg.trusted_queue_dirs == []
+    assert trusted_queue_target(project, project / "docs" / "local", cfg) is None
 
 
 def test_project_types_archive_dir_outside_project_is_refused(tmp_path: Path) -> None:
@@ -286,3 +428,23 @@ def test_trust_rules(tmp_path: Path) -> None:
     # 目印だけの空の .git は git のリポジトリとして数えない。
     (project / ".git").mkdir()
     assert queue_link_is_user_made(project, project / "docs" / "local")
+
+
+def test_git_check_reads_the_path_literally(tmp_path: Path) -> None:
+    """pathspec の書き方（``[ab]`` など）で、別の追跡済みのパスに当てない。"""
+    project = tmp_path / "repo"
+    _git_repo(project)
+    (project / "a").write_text("x\n", encoding="utf-8")
+    _git(project, "add", "a")
+
+    assert _tracked_by_git(project, project / "[ab]") is False
+    assert _tracked_by_git(project, project / "a") is True
+
+
+def test_git_is_called_without_repository_commands() -> None:
+    """リポジトリの設定の fsmonitor・hooks を動かさず、pathspec を字面どおりに読む形で呼ぶ。"""
+    args = _git_command(Path("repo"), "ls-files")
+    assert "core.fsmonitor=false" in args
+    assert any(a.startswith("core.hooksPath=") for a in args)
+    assert "--literal-pathspecs" in args
+    assert args.index("--literal-pathspecs") < args.index("ls-files")

@@ -187,7 +187,10 @@ def test_queue_linked_outside_root_is_still_undone(tmp_path: Path) -> None:
     doc = external / "plan_linked.md"
     doc.write_text("---\ndocsweep_state: done\n---\n# [完了] linked\n", encoding="utf-8")
     global_path = tmp_path / "global.yaml"
-    global_path.write_text("roots: []\n", encoding="utf-8")
+    # symlink の queue は、利用者が global config で行き先を宣言したときだけ信じる（junction は不要）。
+    global_path.write_text(
+        f"roots: []\ntrusted_queue_dirs: ['{external.as_posix()}']\n", encoding="utf-8"
+    )
     cfg = load_config(explicit_roots=[str(root)], global_path=global_path)
 
     archived = archive_done(paths=[str(project / "docs" / "local" / "plan_linked.md")], config=cfg)

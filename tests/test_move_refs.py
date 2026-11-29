@@ -211,6 +211,10 @@ def test_linked_queue_keeps_repo_relative_parent_refs(tmp_path: Path) -> None:
     _directory_link(project / "docs" / "local", external)
     _doc(external / "plan_parent.md", state="done")
     child = _doc(external / "plan_child.md", parent="docs/local/plan_parent.md")
+    # symlink の queue は、利用者が global config で行き先を宣言したときだけ信じる（junction は不要）。
+    (tmp_path / "global.yaml").write_text(
+        f"roots: []\ntrusted_queue_dirs: ['{external.as_posix()}']\n", encoding="utf-8"
+    )
 
     auto_sweep(_cfg(tmp_path))
 

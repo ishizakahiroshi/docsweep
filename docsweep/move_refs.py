@@ -49,6 +49,7 @@ from .config import Config, archive_dir_for_project, project_work_settings, reso
 from .detect import mask_code_fences, mask_inline_code
 from .i18n import t
 from .models import MoveLogEntry
+from .queue_trust import trusted_queue_target
 from .scan import ALWAYS_SKIP_DIRS
 from .services.frontmatter import (
     LIST_FIELDS,
@@ -218,6 +219,13 @@ class ProjectPaths:
         work_dir = project_work_settings(self.root, config)[0]
         self.queue_logical = resolve_work_dir(self.root, work_dir)
         self.queue_real = self.queue_logical.resolve()
+        # 参照を書き換えるために queue の中を歩いてよいか。link の先が信じられないときは歩かない
+        # （clone やコピーで来た link の先のファイルを書き換えない）。
+        self.queue_walkable = (
+            self.queue_real == self.root
+            or self.queue_real.is_relative_to(self.root)
+            or trusted_queue_target(self.root, self.queue_logical, config) is not None
+        )
         self.queue_rel = self.queue_logical.relative_to(self.root).as_posix()
         self.archive_names = _archive_names(self.root, config)
 
@@ -758,7 +766,7 @@ def _iter_candidates(
         for candidate in repo_files(paths.root):
             if repo.rewritable(candidate) and wanted(candidate):
                 found.setdefault(_path_key(candidate), candidate)
-    if paths.queue_real.is_dir():
+    if paths.queue_walkable and paths.queue_real.is_dir():
         for dirpath, dirnames, filenames in os.walk(paths.queue_real):
             dirnames[:] = sorted(
                 d for d in dirnames if d not in ALWAYS_SKIP_DIRS and d not in paths.archive_names

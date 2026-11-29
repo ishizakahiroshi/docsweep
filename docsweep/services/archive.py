@@ -259,8 +259,9 @@ class _UndoBounds:
 
     def _aliases(self) -> list[Path]:
         # queue を junction / symlink で root の外へ出している project の、queue の実体。
-        # 利用者が作った link と言えるもの（git に追跡された symlink でなく、project やその祖先を
-        # 指していない）だけを足す。clone したリポジトリが commit した link の先は触らない。
+        # 利用者が作った link と言えるもの（junction か、global config の trusted_queue_dirs で
+        # 宣言した先への git に追跡されていない symlink で、ルート・ホーム・project・スキャンルートや
+        # その祖先を指していない）だけを足す。clone やコピーで来た link の先は触らない。
         if self._alias_bases is None:
             bases: list[Path] = []
             try:
@@ -274,7 +275,7 @@ class _UndoBounds:
                     )
                 except (OSError, ValueError):
                     continue
-                if trusted_queue_target(project, queue) == real:
+                if trusted_queue_target(project, queue, self._config) == real:
                     bases.append(real)
             self._alias_bases = bases
         return self._alias_bases

@@ -81,7 +81,11 @@ def _project(
     ledger = base / "home" / "provenance" / "ai-executions.csv"
     # provenance は利用者の global config でだけ有効にできる（project の層だけでは有効に
     # ならない）。conftest が global config を tmp の場所へ向けているので、そこへ書く。
-    config_module.GLOBAL_CONFIG_PATH.write_text(_provenance_yaml(ledger), encoding="utf-8")
+    global_yaml = _provenance_yaml(ledger)
+    if linked_to is not None and link_kind == "symlink":
+        # symlink の queue は、利用者が global config で行き先を宣言したときだけ信じる（junction は不要）。
+        global_yaml += f"trusted_queue_dirs: ['{linked_to.as_posix()}']\n"
+    config_module.GLOBAL_CONFIG_PATH.write_text(global_yaml, encoding="utf-8")
     queue = project / "docs" / "local"
     if linked_to is None:
         queue.mkdir(parents=True)

@@ -258,6 +258,9 @@ class Config:
     archive_dir_from_global: bool = False
     # types: が project の .docsweep.yaml から来たか（その types[].archive_dir も project の中に限る）。
     types_from_project: bool = False
+    # 作業 queue を symlink で外へ出すときに信じる行き先。利用者自身の global config
+    # （~/.docsweep/config.yaml）の ``trusted_queue_dirs`` だけから読む（project の値は読まない）。
+    trusted_queue_dirs: list[Path] = field(default_factory=list)
     archive_partition_explicit: bool = False
     release_tracking_explicit: bool = False
     work_dir_explicit: bool = False
@@ -827,6 +830,16 @@ def _resolve_roots(values: list[str] | None, base_dir: Path) -> list[Path]:
     return roots
 
 
+def _global_trusted_queue_dirs(raw: object, base_dir: Path) -> list[Path]:
+    """global config の ``trusted_queue_dirs``（文字列 1 つか文字列の並び）を絶対パスにする。"""
+    if raw is None:
+        return []
+    values = [raw] if isinstance(raw, str) else raw
+    if not isinstance(values, (list, tuple)):
+        return []
+    return _resolve_roots([str(v) for v in values if isinstance(v, str) and v.strip()], base_dir)
+
+
 def load_config(
     *,
     project_dir: Path | None = None,
@@ -1158,6 +1171,7 @@ def load_config(
         archive_dir_explicit=("archive_dir" in g or "archive_dir" in project_cfg),
         archive_dir_from_global=("archive_dir" in g and "archive_dir" not in project_cfg),
         types_from_project=bool(project_cfg.get("types")),
+        trusted_queue_dirs=_global_trusted_queue_dirs(g.get("trusted_queue_dirs"), global_path.parent),
         archive_partition_explicit=("archive_partition" in g or "archive_partition" in project_cfg),
         lang_explicit=bool(g.get("lang") or project_cfg.get("lang")),
         release_tracking_explicit=("release_tracking" in g or "release_tracking" in project_cfg),

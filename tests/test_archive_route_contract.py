@@ -279,7 +279,9 @@ def test_mirror_layout_follows_a_linked_queue(tmp_path: Path) -> None:
     _directory_link(project / "docs" / "local", external)
     _done_plan_in(external / "app-a")
 
-    moved = auto_sweep(_cfg(tmp_path), dry_run=False)
+    # symlink の queue は、利用者が global config で行き先を宣言したときだけ信じる（junction は不要）。
+    global_yaml = f"roots: []\ntrusted_queue_dirs: ['{external.as_posix()}']\n"
+    moved = auto_sweep(_cfg(tmp_path, global_yaml=global_yaml), dry_run=False)
 
     assert [Path(entry.dst).resolve() for entry in moved] == [
         (external / "archive" / "app-a" / "plan_done.md").resolve()
