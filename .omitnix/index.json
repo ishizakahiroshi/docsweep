@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "db468edb2ee8ca10c28f76a645f20c53261cb773",
+    "commit": "f9ddef014e9af5ab4e723becad7b0426742ab59b",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 419,
-    "analyzed": 275,
+    "discovered": 420,
+    "analyzed": 276,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 135,
@@ -6167,6 +6167,35 @@
         "summary": {
           "state": "value",
           "value": "Explicit apply targets must not scan the workspace before each operation."
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_archive_done_scope_and_policy.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "archive_done（MCP / Web / services）と interactive triage の範囲と保護。"
         },
         "authentication": {
           "state": "not_configured"

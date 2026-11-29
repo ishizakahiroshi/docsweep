@@ -3,6 +3,7 @@
 不変条件:
 - ``[様子見]`` は明示指定でも拒否（寝かせを守る）
 - ``[完了]`` / ``[廃止]`` 以外は absolutely 移送しない
+- ``docsweep_policy: never_archive`` は ``[完了]`` / ``[廃止]`` でも移さない（skipped に出す）
 - 物理削除は持たない（最悪 archive 止まり）
 - 同名衝突は連番 ``_2``（archive.dedupe_path 経由）
 
@@ -138,6 +139,14 @@ def archive_done(
                         ),
                     )
                 )
+            continue
+        if rec.docsweep_policy == "never_archive":
+            # sweep / promote / apply と同じく、記録として残す指定の文書は移さない。
+            result.skipped.append(
+                ArchiveSkipEntry(
+                    path=rec.path, reason=t("engine.never_archive_policy", path=rec.path)
+                )
+            )
             continue
         try:
             _project_dir, root = _project_dir_for(doc, config)

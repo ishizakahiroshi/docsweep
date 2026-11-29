@@ -596,6 +596,12 @@ def build_server(config: Config):
                         })
                     continue
                 validated_paths.append(str(resolved))
+            if not validated_paths:
+                # 指定したパスが全部弾かれたら、auto=True でも全件へ広げない（指定の意図を守る）。
+                return {
+                    "moved": [], "skipped": [], "failed": [], "ref_updates": [],
+                    "errors": errors,
+                }
         res = svc_archive_done(
             config=config,
             paths=validated_paths if paths else None,
