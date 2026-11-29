@@ -27,6 +27,7 @@ from . import archive_guard, move_refs
 from .detect import _H1_LABEL_RE, _H1_RE, mask_code_fences
 from .i18n import t
 from .models import Action, Flag, FileRecord, MoveLogEntry
+from .queue_trust import trusted_queue_target
 from .release import (
     ReleaseTrackingError,
     release_bucket_for_record,
@@ -633,12 +634,15 @@ def promote_state(
             # 下見が「移送できる」と予告した文書を本実行が拒否し、予告と結果が食い違う
             # （2026-09-11 実測: 予告 9 件に対し実移送 7 件。pending 種別は done へ遷移できない）。
             validate_state_transition(rec.type, to_state)
+            # 移送先の検査はラベルを書き換える前に行う（移送先が拒まれた文書のラベルを
+            # 変えたままにしない。変えたラベルは記録されず undo で戻せない）。
+            archive_dir = _archive_dir_for(doc, config)
             status_change: UpdateStatusResult | None = (
                 None if dry_run else _update_doc_state(doc, to_state, config)
             )
             dst = archive_file(
                 src=Path(rec.path), project_dir=project_dir,
-                archive_dir=_archive_dir_for(doc, config), root=root,
+                archive_dir=archive_dir, root=root,
                 project=rec.project, status=to_state, op="promote", dry_run=dry_run,
                 batch_id=batch_id,
             )
@@ -769,7 +773,9 @@ def _check_project_archive_dir(project_dir: Path, archive_dir: str, config: Conf
 
     project の .docsweep.yaml は clone した他人のものでありうる。絶対パス・ドライブ付き・
     ``~``・``..`` での脱出と、commit されたリンクで外へ出る形を ValueError にする（呼び出し側は
-    その文書だけを failed にする）。queue を junction で外へ出す既存の使い方は残す。
+    その文書だけを failed にする）。queue を junction / symlink で外へ出す既存の使い方は残すが、
+    その実体を足すのは、利用者が作った link と言えるとき（git に追跡された symlink でなく、
+    project やその祖先を指していない）だけにする（:mod:`docsweep.queue_trust`）。
     """
     error = ValueError(t("engine.project_archive_dir_outside", archive_dir=archive_dir))
     try:
@@ -779,13 +785,15 @@ def _check_project_archive_dir(project_dir: Path, archive_dir: str, config: Conf
     try:
         dest = (project_dir / archive_dir).resolve()
         bases = [project_dir.resolve()]
-    except OSError as exc:
+    except (OSError, RuntimeError) as exc:
         raise error from exc
     try:
         work_dir = project_work_settings(project_dir, config)[0]
-        bases.append(resolve_work_dir(project_dir, work_dir).resolve())
+        queue_real = trusted_queue_target(project_dir, resolve_work_dir(project_dir, work_dir))
     except (OSError, ValueError):
-        pass
+        queue_real = None
+    if queue_real is not None:
+        bases.append(queue_real)
     if not any(dest == base or dest.is_relative_to(base) for base in bases):
         raise error
 
@@ -794,6 +802,9 @@ def _archive_dir_for(doc: ScannedDoc, config: Config) -> str:
     project_dir = Path(doc.record.project_root)
     if doc.type_def and doc.type_def.archive_dir:
         archive_dir = doc.type_def.archive_dir
+        # types: を project の .docsweep.yaml で書いたときは、その archive_dir も project の中に限る。
+        if config.types_from_project:
+            _check_project_archive_dir(project_dir, archive_dir, config)
     else:
         # sweep / promote は複数プロジェクト横断で動くため、起動時に読んだ単一 config ではなく
         # 対象プロジェクト自身の .docsweep.yaml（あれば）を優先する。これにより cwd や
@@ -998,6 +1009,8 @@ def apply_action(
         st = sm.by_key(target_key)
         if st:
             _check_doc_state(doc, target_key, allow_type_override=allow_type_override)
+        # 移送先の検査はラベルを書き換える前に行う（拒まれた文書のラベルを変えたままにしない）。
+        archive_dir = _archive_dir_for(doc, config)
         status_change: UpdateStatusResult | None = None
         if st and not dry_run:
             # ラベルを書き換えられない（H1 が無い/読めない）まま移送すると、配置と
@@ -1007,7 +1020,7 @@ def apply_action(
             )
         batch = None if dry_run else (batch_id or new_batch_id())
         dst = archive_file(
-            src=path, project_dir=project_dir, archive_dir=_archive_dir_for(doc, config),
+            src=path, project_dir=project_dir, archive_dir=archive_dir,
             root=root, project=rec.project, status=target_key, op=action, dry_run=dry_run,
             batch_id=batch,
         )

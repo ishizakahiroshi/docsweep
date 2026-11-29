@@ -34,11 +34,12 @@ from .. import move_refs
 from ..archive import _now_iso, append_move_log, move_log_path, new_batch_id
 from ..archive_guard import _settings_layer
 from ..atomic import ConflictError
-from ..config import Config
+from ..config import Config, project_work_settings, resolve_work_dir
 from ..engine import _project_dir_for, archive_doc, run_scan
 from ..i18n import t
 from ..models import MoveLogEntry
 from ..provenance import follow_move_safely
+from ..queue_trust import trusted_queue_target
 from ..scan import ALWAYS_SKIP_DIRS, detect_project_root, work_dir_aliases
 from .status import (
     STATE_RESTORE_OP,
@@ -258,11 +259,24 @@ class _UndoBounds:
 
     def _aliases(self) -> list[Path]:
         # queue を junction / symlink で root の外へ出している project の、queue の実体。
+        # 利用者が作った link と言えるもの（git に追跡された symlink でなく、project やその祖先を
+        # 指していない）だけを足す。clone したリポジトリが commit した link の先は触らない。
         if self._alias_bases is None:
+            bases: list[Path] = []
             try:
-                self._alias_bases = list(work_dir_aliases(self._root_base(), self._config))
+                aliases = work_dir_aliases(self._root_base(), self._config)
             except (OSError, ValueError):
-                self._alias_bases = []
+                aliases = {}
+            for real, project in aliases.items():
+                try:
+                    queue = resolve_work_dir(
+                        project, project_work_settings(project, self._config)[0]
+                    )
+                except (OSError, ValueError):
+                    continue
+                if trusted_queue_target(project, queue) == real:
+                    bases.append(real)
+            self._alias_bases = bases
         return self._alias_bases
 
     def _global_archive_base(self) -> Path | None:

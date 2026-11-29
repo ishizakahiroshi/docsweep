@@ -256,6 +256,8 @@ class Config:
     # project の .docsweep.yaml は clone した他人のものでありうるので、絶対パスや repo の外を
     # 指す archive 先を許すのは global に書かれていたときだけにする。
     archive_dir_from_global: bool = False
+    # types: が project の .docsweep.yaml から来たか（その types[].archive_dir も project の中に限る）。
+    types_from_project: bool = False
     archive_partition_explicit: bool = False
     release_tracking_explicit: bool = False
     work_dir_explicit: bool = False
@@ -1155,6 +1157,7 @@ def load_config(
         project_dir=project_dir.resolve() if project_dir is not None else None,
         archive_dir_explicit=("archive_dir" in g or "archive_dir" in project_cfg),
         archive_dir_from_global=("archive_dir" in g and "archive_dir" not in project_cfg),
+        types_from_project=bool(project_cfg.get("types")),
         archive_partition_explicit=("archive_partition" in g or "archive_partition" in project_cfg),
         lang_explicit=bool(g.get("lang") or project_cfg.get("lang")),
         release_tracking_explicit=("release_tracking" in g or "release_tracking" in project_cfg),
