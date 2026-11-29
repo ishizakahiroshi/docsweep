@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "b59c9f46ec3a68d839ea12d3f688def5a21bb629",
+    "commit": "71e306219e9060ed5da8c53ceeb1996dcd1189e1",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 409,
-    "analyzed": 265,
+    "discovered": 410,
+    "analyzed": 266,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 135,
@@ -8973,6 +8973,35 @@
         "summary": {
           "state": "value",
           "value": "archive へ移すどの経路も ``docsweep undo`` で戻せること（場所・参照・状態ラベル）。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_undo_log_trust.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "undo は移動ログ（<root>/.docsweep/moves.jsonl）の記録をそのまま信じない。"
         },
         "authentication": {
           "state": "not_configured"

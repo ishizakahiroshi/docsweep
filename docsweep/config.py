@@ -252,6 +252,10 @@ class Config:
     # config 層の解決結果を write/archive 側が再利用するためのメタデータ。
     project_dir: Path | None = None
     archive_dir_explicit: bool = False
+    # archive_dir が利用者自身の global config（~/.docsweep/config.yaml）に書かれていたか。
+    # project の .docsweep.yaml は clone した他人のものでありうるので、絶対パスや repo の外を
+    # 指す archive 先を許すのは global に書かれていたときだけにする。
+    archive_dir_from_global: bool = False
     archive_partition_explicit: bool = False
     release_tracking_explicit: bool = False
     work_dir_explicit: bool = False
@@ -1129,6 +1133,7 @@ def load_config(
         sources=sources,
         project_dir=project_dir.resolve() if project_dir is not None else None,
         archive_dir_explicit=("archive_dir" in g or "archive_dir" in project_cfg),
+        archive_dir_from_global=("archive_dir" in g and "archive_dir" not in project_cfg),
         archive_partition_explicit=("archive_partition" in g or "archive_partition" in project_cfg),
         lang_explicit=bool(g.get("lang") or project_cfg.get("lang")),
         release_tracking_explicit=("release_tracking" in g or "release_tracking" in project_cfg),

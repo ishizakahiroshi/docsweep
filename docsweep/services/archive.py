@@ -32,13 +32,14 @@ from pathlib import Path
 
 from .. import move_refs
 from ..archive import _now_iso, append_move_log, move_log_path, new_batch_id
+from ..archive_guard import _settings_layer
 from ..atomic import ConflictError
 from ..config import Config
 from ..engine import _project_dir_for, archive_doc, run_scan
 from ..i18n import t
 from ..models import MoveLogEntry
 from ..provenance import follow_move_safely
-from ..scan import detect_project_root, work_dir_aliases
+from ..scan import ALWAYS_SKIP_DIRS, detect_project_root, work_dir_aliases
 from .status import (
     STATE_RESTORE_OP,
     STATE_REWRITE_OP,
@@ -225,6 +226,141 @@ def _read_log(root: Path) -> list[dict]:
     return out
 
 
+# ---- 移動ログを信頼しない検査 ----------------------------------------------------
+#
+# moves.jsonl は scan root の下（``<root>/.docsweep/``）にあり、clone したリポジトリが commit
+# した記録や、ほかの機械の記録が混ざりうる。undo はファイルを動かし本文を書き換えるので、
+# 実行する前に 1 行ずつ「docsweep が書く形か」「その root（または queue の実体）の中か」を
+# 確かめ、外れた行は動かさない。
+
+# archive / promote / discard / move で動かす文書の拡張子（scan の対象と同じ）。
+_UNDO_MOVE_EXTENSIONS: frozenset[str] = frozenset({".md", ".html", ".htm"})
+_STATE_FIELD_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
+
+
+class _UndoBounds:
+    """1 つの scan root について、undo で触ってよい場所を決める。"""
+
+    def __init__(self, root: Path, config: Config) -> None:
+        self._root = Path(root)
+        self._config = config
+        self._root_real: Path | None = None
+        self._alias_bases: list[Path] | None = None
+        self._ref_extensions: frozenset[str] | None = None
+
+    def _root_base(self) -> Path:
+        if self._root_real is None:
+            try:
+                self._root_real = self._root.resolve()
+            except OSError:
+                self._root_real = Path(os.path.abspath(self._root))
+        return self._root_real
+
+    def _aliases(self) -> list[Path]:
+        # queue を junction / symlink で root の外へ出している project の、queue の実体。
+        if self._alias_bases is None:
+            try:
+                self._alias_bases = list(work_dir_aliases(self._root_base(), self._config))
+            except (OSError, ValueError):
+                self._alias_bases = []
+        return self._alias_bases
+
+    def _global_archive_base(self) -> Path | None:
+        # 利用者自身の ~/.docsweep/config.yaml に絶対パスで書いた archive 先だけは root の外を許す。
+        if not self._config.archive_dir_from_global:
+            return None
+        raw = os.path.expanduser(str(self._config.archive_dir or ""))
+        if not raw or not os.path.isabs(raw):
+            return None
+        try:
+            return Path(raw).resolve()
+        except OSError:
+            return None
+
+    def ref_extensions(self) -> frozenset[str]:
+        if self._ref_extensions is None:
+            exts = {ext.lower() for ext in move_refs.DEFAULT_REWRITE_EXTENSIONS}
+            try:
+                layer = _settings_layer(self._config.archive_refs_base, "~/.docsweep/config.yaml")
+            except ValueError:
+                layer = {}
+            exts.update(str(ext).lower() for ext in layer.get("rewrite_extensions", ()))
+            self._ref_extensions = frozenset(exts)
+        return self._ref_extensions
+
+    def check_path(
+        self, raw: object, *, extensions: frozenset[str], archive_side: bool = False
+    ) -> str | None:
+        """問題があれば理由（短い英字）を返す。触ってよければ None。"""
+        if not isinstance(raw, str) or not raw:
+            return "missing_path"
+        path = Path(raw)
+        if not path.is_absolute():
+            return "not_absolute"
+        try:
+            real = path.resolve()
+        except (OSError, RuntimeError):
+            return "unresolvable"
+        if real.suffix.lower() not in extensions or path.suffix.lower() not in extensions:
+            return "extension"
+        bases = [self._root_base()]
+        rel = _relative_inside(real, bases)
+        if rel is None:
+            rel = _relative_inside(real, self._aliases())
+        if rel is None and archive_side:
+            base = self._global_archive_base()
+            rel = _relative_inside(real, [base] if base is not None else [])
+        if rel is None:
+            return "outside_root"
+        if any(part in ALWAYS_SKIP_DIRS for part in rel.parts):
+            return "protected_dir"
+        return None
+
+    def check_entry(self, entry: dict) -> str | None:
+        """undo で実行する行（移動・参照の書き換え・状態の書き換え）を検査する。"""
+        op = entry.get("op")
+        if op in _UNDOABLE_MOVE_OPS:
+            return (
+                self.check_path(entry.get("src"), extensions=_UNDO_MOVE_EXTENSIONS)
+                or self.check_path(
+                    entry.get("dst"), extensions=_UNDO_MOVE_EXTENSIONS, archive_side=True
+                )
+            )
+        if op == "ref_rewrite":
+            field_name = entry.get("field")
+            if field_name not in (*move_refs.REF_FIELDS, "body"):
+                return "unknown_field"
+            after = entry.get("after")
+            items = after if isinstance(after, list) else [after]
+            if not items or any(not isinstance(item, str) or not item for item in items):
+                return "empty_after"
+            return self.check_path(entry.get("src"), extensions=self.ref_extensions())
+        if op == STATE_REWRITE_OP:
+            field_name = entry.get("field")
+            if (
+                not isinstance(field_name, str)
+                or not field_name
+                or not set(field_name) <= _STATE_FIELD_CHARS
+            ):
+                return "unknown_field"
+            for value in (entry.get("before"), entry.get("after")):
+                if value is not None and (
+                    not isinstance(value, str) or "\n" in value or "\r" in value
+                ):
+                    return "bad_value"
+            return self.check_path(entry.get("src"), extensions=_UNDO_MOVE_EXTENSIONS)
+        return None
+
+
+def _relative_inside(real: Path, bases: list[Path]) -> Path | None:
+    for base in bases:
+        try:
+            return real.relative_to(base)
+        except ValueError:
+            continue
+    return None
+
+
 def _path_key(value: str) -> str:
     """Normalize a move-log path for matching archive and restore entries."""
     try:
@@ -392,10 +528,29 @@ def undo_last_batch(*, config: Config) -> UndoResult:
     """
     result = UndoResult(batch_id=None)
     for root in config.roots:
-        entries = _read_log(root)
+        raw_entries = _read_log(root)
+        # 記録を信頼しない: 実行する行は、その root（か queue の実体）の中の文書だけを指す
+        # docsweep の形の行に限る。外れた行はバッチ選びにも使わない（仕込まれた行が利用者の
+        # 正規のバッチの undo を塞がないように）。
+        bounds = _UndoBounds(Path(root), config)
+        rejected: list[tuple[dict, str]] = []
+        entries: list[dict] = []
+        for e in raw_entries:
+            reason = bounds.check_entry(e) if isinstance(e, dict) else "not_mapping"
+            if reason is None:
+                entries.append(e)
+            elif isinstance(e, dict):
+                rejected.append((e, reason))
         bid = _find_latest_undoable_batch(entries)
         if not bid:
             continue
+        for e, reason in rejected:
+            if e.get("batch_id") == bid:
+                result.failed.append({
+                    "path": str(e.get("src") or ""),
+                    "field": e.get("field"),
+                    "error": t("services_archive.undo_entry_rejected", reason=reason),
+                })
         batch = [
             e for e in entries
             if e.get("batch_id") == bid and e.get("op") in _UNDOABLE_MOVE_OPS

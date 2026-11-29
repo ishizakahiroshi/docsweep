@@ -274,6 +274,7 @@
   "services_archive.skip_not_found": "スキャン結果にこのパスがありません",
   "services_archive.undo_source_missing": "archive 先ファイルが見つかりません",
   "services_archive.undo_destination_exists": "復元先に既にファイルがあります",
+  "services_archive.undo_entry_rejected": "このスキャンルートの中の文書を指していない移動ログの行なので、戻しませんでした（{reason}）",
   "services_content.empty": "new_content が空です（0 バイト書き込みは拒否されます）",
   "services_content.h1_missing": "H1 行が見つかりません（ステータスラベル抽出ができなくなる可能性）",
   "services_due.invalid_new_due": "new_due を解釈できません: {spec!r}",

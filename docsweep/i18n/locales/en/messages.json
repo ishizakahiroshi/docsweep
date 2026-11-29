@@ -274,6 +274,7 @@
   "services_archive.skip_not_found": "path not found in scan result",
   "services_archive.undo_source_missing": "The archived file was not found",
   "services_archive.undo_destination_exists": "A file already exists at the restore destination",
+  "services_archive.undo_entry_rejected": "Skipped a move-log entry that does not point to a document inside this scan root ({reason})",
   "services_content.empty": "new_content is empty (writing 0 bytes is refused)",
   "services_content.h1_missing": "No H1 line found (the status label may no longer be detected)",
   "services_due.invalid_new_due": "Cannot parse new_due: {spec!r}",
