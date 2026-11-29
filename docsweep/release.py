@@ -93,6 +93,10 @@ class ReleaseCloseResult:
     # 移送に伴って書き換えた（dry-run では書き換える予定の）他文書の参照。
     ref_updates: list[dict] = field(default_factory=list)
     ref_failed: list[dict] = field(default_factory=list)
+    # ``archive_refs.scope: repo`` の project で、移す前に止めた文書と、移した後の検証
+    # （dry-run では見込み）。sweep と同じく、repo の範囲を使ったときだけ出す。
+    held: list[dict] = field(default_factory=list)
+    verify: dict | None = None
 
     def to_dict(self) -> dict:
         categories = {
@@ -119,6 +123,10 @@ class ReleaseCloseResult:
         }
         if self.ref_failed:
             data["ref_failed"] = self.ref_failed
+        if self.held:
+            data["held"] = self.held
+        if self.verify is not None:
+            data["verify"] = self.verify
         return data
 
 
@@ -366,6 +374,8 @@ def close_release(
         by_project.setdefault(doc.record.project_root, []).append(doc)
 
     docs_to_move: list[ScannedDoc] = []
+    # docs_to_move と同じ並びの、released_in を入れた写し（移送先の計算と移す前の止めに使う）。
+    guard_docs: list[ScannedDoc] = []
     planned_destinations: set[str] = set()
     planned_moves: list[tuple[move_refs.Move, str, Path, str]] = []
     for project_root, docs in sorted(by_project.items()):
@@ -475,6 +485,7 @@ def close_release(
             planned_destinations.add(destination_key)
             result.movable.append(_close_item(rec, reason="release_target"))
             docs_to_move.append(doc)
+            guard_docs.append(candidate)
             planned_moves.append(
                 (
                     move_refs.Move(Path(rec.path), destination),
@@ -484,12 +495,42 @@ def close_release(
                 )
             )
 
+    # archive_refs.scope: repo の project は、sweep / promote / apply と同じく移す前に止める
+    # （dry-run と本実行で同じ候補にする）。止めた文書は movable から外して held に出す。
+    plans: dict = {}
+    if guard_docs:
+        from .engine import _guard_candidates, _is_held
+
+        held_paths, held, plans = _guard_candidates(
+            guard_docs, config, ref_scope=None, family=True, failed=result.failed
+        )
+        if held_paths:
+            keep = [
+                index for index, candidate in enumerate(guard_docs)
+                if not _is_held(candidate.record, held_paths)
+            ]
+            result.movable = [result.movable[index] for index in keep]
+            docs_to_move = [docs_to_move[index] for index in keep]
+            guard_docs = [guard_docs[index] for index in keep]
+            planned_moves = [planned_moves[index] for index in keep]
+        result.held = held
+
+    from .engine import _preview_verify, _repo_scopes, _snapshot, _verify
+
+    repo_scopes = _repo_scopes(plans)
     result.target_tag.setdefault("tag", exact_tag)
     if dry_run:
-        refs = move_refs.rewrite_refs_by_project(planned_moves, config=config, dry_run=True)
+        refs = move_refs.rewrite_refs_by_project(
+            planned_moves, config=config, dry_run=True, repo_scopes=repo_scopes
+        )
         result.ref_updates = [u.to_dict() for u in refs.updates]
         result.ref_failed = refs.failed
+        result.verify = _preview_verify(plans, planned_moves, config)
         return result
+
+    if plans:
+        # 移す直前の、届いていないリンクを記録する（移した後の検証の基準）。
+        _snapshot(plans, guard_docs, config, set())
 
     done_moves: list[tuple[move_refs.Move, str, Path, str]] = []
     # 1 回の release close を 1 バッチとして記録し、``docsweep undo`` で参照の書き換えごと戻せるようにする。
@@ -592,9 +633,12 @@ def close_release(
                         "reason": "undo_record_failed",
                     })
     # 親と子を同じリリースで移しても子の参照が新しい場所を向くよう、移し終えてから書き換える。
-    refs = move_refs.rewrite_refs_by_project(done_moves, config=config, batch_id=batch_id)
+    refs = move_refs.rewrite_refs_by_project(
+        done_moves, config=config, batch_id=batch_id, repo_scopes=repo_scopes
+    )
     result.ref_updates = [u.to_dict() for u in refs.updates]
     result.ref_failed = refs.failed
+    result.verify = _verify(plans, done_moves, config)
     return result
 
 

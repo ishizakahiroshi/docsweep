@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "f9ddef014e9af5ab4e723becad7b0426742ab59b",
+    "commit": "b14cae901c37cc4dfaa78a973dff2057fcd35d34",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 420,
-    "analyzed": 276,
+    "discovered": 421,
+    "analyzed": 277,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 135,
@@ -8509,6 +8509,35 @@
         "summary": {
           "state": "value",
           "value": "queue の link の先を「書いてよい場所」に足すのは、利用者が作った link のときだけ。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_release_close_repo_scope.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "``release close`` も ``archive_refs.scope: repo`` に従う。"
         },
         "authentication": {
           "state": "not_configured"
