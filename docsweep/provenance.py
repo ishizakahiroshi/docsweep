@@ -437,9 +437,26 @@ def _delegated(config: Config) -> dict | None:
     return None
 
 
+def _is_docsweep_lock(lock: Path) -> bool:
+    """``_ledger_lock`` が書いた lock か（中身が ``pid=`` で始まるか、作った直後に止まった空か）。
+
+    読めなければ False（消さない）。
+    """
+    try:
+        with lock.open("rb") as fh:
+            head = fh.read(4)
+    except FileNotFoundError:
+        raise
+    except OSError:
+        return False
+    return head in (b"", b"pid=")
+
+
 @contextmanager
 def _ledger_lock(path: Path, timeout: float = 5.0):
-    lock = path.with_suffix(path.suffix + ".lock")
+    # 台帳の隣にある利用者の ``*.lock``（パッケージ管理の lockfile など）と取り違えないよう、
+    # docsweep 専用の名前にする。古い lock を消すのは、docsweep が書いた中身（``pid=``）のときだけ。
+    lock = path.with_name(path.name + ".docsweep-lock")
     lock.parent.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + timeout
     fd: int | None = None
@@ -448,7 +465,7 @@ def _ledger_lock(path: Path, timeout: float = 5.0):
             fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
             try:
-                if time.time() - lock.stat().st_mtime > 120:
+                if time.time() - lock.stat().st_mtime > 120 and _is_docsweep_lock(lock):
                     lock.unlink()
                     continue
             except FileNotFoundError:

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "559ac9950a387d2b04724714166dd0ef9d5f14ba",
+    "commit": "42d4b0fd3ed00391ebea759caf632c307d5da3b7",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 415,
-    "analyzed": 271,
+    "discovered": 417,
+    "analyzed": 273,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 135,
@@ -8328,6 +8328,35 @@
       "unresolved": []
     },
     {
+      "path": "tests/test_provenance_ledger_lock.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "provenance 台帳の lock は docsweep 専用の名前で作り、docsweep が作ったものだけを消す。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
       "path": "tests/test_provenance_move.py",
       "adapter": "python",
       "status": "analyzed",
@@ -8451,6 +8480,35 @@
         "summary": {
           "state": "value",
           "value": "scripts/release_notes.py（publish.yml が GitHub Release の本文を CHANGELOG から取り出す）。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_release_tag_pattern_trust.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "release_tracking.tag_pattern の正規表現は、利用者自身の global config からだけ受ける。"
         },
         "authentication": {
           "state": "not_configured"

@@ -21,6 +21,7 @@
   "config.template_section_heading_duplicate": "{doc_type} の heading '{heading}' が重複しています",
   "config.release_tracking_mode_invalid": "{source}: mode は enabled / disabled のいずれかです: {value!r}",
   "config.release_tracking_tag_pattern_empty": "{source}: tag_pattern は空にできません",
+  "config.release_tracking_tag_pattern_project_custom": "{source}: プロジェクトの tag_pattern は {allowed} のいずれかです。独自の正規表現は ~/.docsweep/config.yaml に書いてください",
   "config.release_tracking_group_invalid": "{source}: archive_group_by は {allowed} のいずれかです: {value!r}",
   "config.release_tracking_tag_prefix_invalid": "{source}: tag_prefix は v / none / optional のいずれかです: {value!r}",
   "config.archive_partition_invalid": "{source}: flat / release のいずれかです: {value!r}",

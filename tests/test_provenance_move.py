@@ -338,7 +338,7 @@ def test_move_succeeds_without_a_ledger(tmp_path: Path, capsys) -> None:
     assert result.failed == []
     assert (queue / "archive" / "plan_moved.md").is_file()
     assert not cfg.provenance_ledger.exists()
-    assert not list(cfg.provenance_ledger.parent.glob("*.lock"))
+    assert not list(cfg.provenance_ledger.parent.glob("*lock"))
     assert "--fix-work-path" not in capsys.readouterr().err
 
 
@@ -365,7 +365,7 @@ def test_ledger_write_failure_does_not_fail_the_move(
     assert result.failed == []
     assert archived.is_file() and not moved.exists()
     assert cfg.provenance_ledger.read_bytes() == before_bytes
-    assert not list(cfg.provenance_ledger.parent.glob("*.lock"))
+    assert not list(cfg.provenance_ledger.parent.glob("*lock"))
     err = capsys.readouterr().err
     assert "synthetic ledger write failure" in err
     assert "--fix-work-path" in err

@@ -453,7 +453,9 @@ def release_tracking_for_project(
     base = config.release_tracking_base or config.release_tracking
     project_cfg = _load_yaml(project_path / PROJECT_CONFIG_NAME)
     layer = _release_tracking_layer(
-        project_cfg.get("release_tracking"), source=project_path / PROJECT_CONFIG_NAME
+        project_cfg.get("release_tracking"),
+        source=project_path / PROJECT_CONFIG_NAME,
+        from_project=True,
     )
     return _resolve_release_tracking(base, layer)
 
@@ -707,8 +709,18 @@ def _safe_bool(value: object, default: bool) -> bool:
     return default
 
 
-def _release_tracking_layer(raw: object, *, source: Path | None = None) -> dict[str, object]:
-    """Parse one ``release_tracking`` YAML layer without applying inheritance."""
+RELEASE_TAG_PATTERN_PRESETS = frozenset({"semver", "semver_no_v", "semver_optional_v"})
+
+
+def _release_tracking_layer(
+    raw: object, *, source: Path | None = None, from_project: bool = False
+) -> dict[str, object]:
+    """Parse one ``release_tracking`` YAML layer without applying inheritance.
+
+    ``from_project`` の層（project の ``.docsweep.yaml``。clone した他人のものでありうる）の
+    ``tag_pattern`` はプリセット名だけを受ける。任意の正規表現は照合に時間がかかる形を
+    書けるので、利用者自身の global config からだけ受ける。
+    """
     if raw is None:
         return {}
     if not isinstance(raw, Mapping):
@@ -733,6 +745,14 @@ def _release_tracking_layer(raw: object, *, source: Path | None = None) -> dict[
         if not pattern:
             raise ValueError(
                 t("config.release_tracking_tag_pattern_empty", source=source or "release_tracking")
+            )
+        if from_project and pattern.lower() not in RELEASE_TAG_PATTERN_PRESETS:
+            raise ValueError(
+                t(
+                    "config.release_tracking_tag_pattern_project_custom",
+                    source=source or "release_tracking",
+                    allowed=", ".join(sorted(RELEASE_TAG_PATTERN_PRESETS)),
+                )
             )
         parsed["tag_pattern"] = pattern
 
@@ -882,7 +902,7 @@ def load_config(
         _release_tracking_layer(g.get("release_tracking"), source=global_path),
     )
     project_release_layer = _release_tracking_layer(
-        project_cfg.get("release_tracking"), source=project_config_path
+        project_cfg.get("release_tracking"), source=project_config_path, from_project=True
     )
     release_tracking = _resolve_release_tracking(
         global_release_tracking, project_release_layer

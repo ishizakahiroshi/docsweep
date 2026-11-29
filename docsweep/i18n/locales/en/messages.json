@@ -21,6 +21,7 @@
   "config.template_section_heading_duplicate": "{doc_type} has a duplicate heading '{heading}'",
   "config.release_tracking_mode_invalid": "{source}: mode must be enabled or disabled: {value!r}",
   "config.release_tracking_tag_pattern_empty": "{source}: tag_pattern cannot be empty",
+  "config.release_tracking_tag_pattern_project_custom": "{source}: a project's tag_pattern must be one of {allowed}. Put a custom regular expression in ~/.docsweep/config.yaml",
   "config.release_tracking_group_invalid": "{source}: archive_group_by must be one of {allowed}: {value!r}",
   "config.release_tracking_tag_prefix_invalid": "{source}: tag_prefix must be v, none or optional: {value!r}",
   "config.archive_partition_invalid": "{source}: must be flat or release: {value!r}",
