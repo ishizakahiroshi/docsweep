@@ -32,6 +32,7 @@
   "engine.unknown_to_state": "Unknown to_state: {state}",
   "engine.legacy_archive_root": "An existing archive was found at {legacy}/ in the repository root. Documents will now be moved to {archive_dir}/. To keep using {legacy}/, set archive_dir: {legacy} in .docsweep.yaml",
   "engine.release_archive_dir_not_relative": "archive_dir for the release archive is not relative to the project: {archive_dir!r}",
+  "engine.project_archive_dir_outside": "The archive destination must be inside the project or its work queue: {archive_dir!r}. To archive outside the project, set archive_dir in ~/.docsweep/config.yaml",
   "engine.mirror_subdir_not_relative": "The archive_layout: mirror subfolder is not relative to the work queue: {subdir!r}",
   "engine.state_update_failed": "Cannot update the state: {path}: {error}",
   "engine.action_not_allowed": "Action '{action}' is not allowed for {path} ({allowed})",

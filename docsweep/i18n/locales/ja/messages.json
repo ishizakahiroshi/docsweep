@@ -32,6 +32,7 @@
   "engine.unknown_to_state": "未知の to_state: {state}",
   "engine.legacy_archive_root": "repo 直下の {legacy}/ に既存の archive があります。今後は {archive_dir}/ へ移送します。従来どおり {legacy}/ を使うなら .docsweep.yaml に archive_dir: {legacy} を明示してください",
   "engine.release_archive_dir_not_relative": "release archive の archive_dir がプロジェクト相対ではありません: {archive_dir!r}",
+  "engine.project_archive_dir_outside": "archive 先はプロジェクトか作業 queue の中にしてください: {archive_dir!r}。プロジェクトの外へ移すときは ~/.docsweep/config.yaml の archive_dir に書きます",
   "engine.mirror_subdir_not_relative": "archive_layout: mirror のサブフォルダが queue 相対になりません: {subdir!r}",
   "engine.state_update_failed": "状態を書き換えられません: {path}: {error}",
   "engine.action_not_allowed": "action '{action}' は {path} に許可されていません（{allowed}）",

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "71e306219e9060ed5da8c53ceeb1996dcd1189e1",
+    "commit": "59425c0a82513e30ceb5753217a703edd297e55f",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 410,
-    "analyzed": 266,
+    "discovered": 411,
+    "analyzed": 267,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 135,
@@ -8219,6 +8219,35 @@
         "summary": {
           "state": "value",
           "value": "OKF（plan_okf-adoption_2026-06-29.md C1）frontmatter 併用パーサのテスト。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_project_archive_dir_trust.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "project の .docsweep.yaml の archive_dir は、その project の中だけを指せる。"
         },
         "authentication": {
           "state": "not_configured"

@@ -16,7 +16,6 @@ from .archive import _now_iso, append_move_log, archive_file, new_batch_id
 from .atomic import ConflictError, write_atomic
 from .config import (
     Config,
-    archive_dir_for_project,
     archive_layout_for_project,
     archive_partition_for_project,
     archive_route_for_project,
@@ -765,6 +764,32 @@ def _root_is_queue(project_root: Path, config: Config) -> str | None:
     return work_dir
 
 
+def _check_project_archive_dir(project_dir: Path, archive_dir: str, config: Config) -> None:
+    """project 由来の archive 先が、その project（か作業 queue の実体）の中かを確かめる。
+
+    project の .docsweep.yaml は clone した他人のものでありうる。絶対パス・ドライブ付き・
+    ``~``・``..`` での脱出と、commit されたリンクで外へ出る形を ValueError にする（呼び出し側は
+    その文書だけを failed にする）。queue を junction で外へ出す既存の使い方は残す。
+    """
+    error = ValueError(t("engine.project_archive_dir_outside", archive_dir=archive_dir))
+    try:
+        resolve_work_dir(project_dir, archive_dir)
+    except ValueError as exc:
+        raise error from exc
+    try:
+        dest = (project_dir / archive_dir).resolve()
+        bases = [project_dir.resolve()]
+    except OSError as exc:
+        raise error from exc
+    try:
+        work_dir = project_work_settings(project_dir, config)[0]
+        bases.append(resolve_work_dir(project_dir, work_dir).resolve())
+    except (OSError, ValueError):
+        pass
+    if not any(dest == base or dest.is_relative_to(base) for base in bases):
+        raise error
+
+
 def _archive_dir_for(doc: ScannedDoc, config: Config) -> str:
     project_dir = Path(doc.record.project_root)
     if doc.type_def and doc.type_def.archive_dir:
@@ -773,7 +798,11 @@ def _archive_dir_for(doc: ScannedDoc, config: Config) -> str:
         # sweep / promote は複数プロジェクト横断で動くため、起動時に読んだ単一 config ではなく
         # 対象プロジェクト自身の .docsweep.yaml（あれば）を優先する。これにより cwd や
         # --project-dir フラグに依存せず、どこから実行しても各プロジェクトの設定が効く。
-        archive_dir = archive_dir_for_project(project_dir, config)
+        route = archive_route_for_project(project_dir, config)
+        archive_dir = route.archive_dir
+        # 利用者自身の global config に書いた archive_dir だけは project の外（絶対パス）を許す。
+        if not (route.source == "explicit_global" and config.archive_dir_from_global):
+            _check_project_archive_dir(project_dir, archive_dir, config)
 
     subdir = None
     if archive_layout_for_project(config, project_dir) == "mirror":
