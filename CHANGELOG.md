@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- `provenance check` が、context配分 で種別が done（旧表記 fix）なのに AI実行 の列が無いか空の C を警告するようにした。C を終えてから実行の記録を後で足す、を早く見つけるため。警告なので、既存の文書は不合格にならない。
+- `provenance start` が、続けて打つ `finish` の形を表示し、`--json` では `finish_command` として返すようにした。`finish` は `--path` を受けないので、`start` の引数を写すと失敗していた。
+
 ## [0.9.1] - 2026-11-28
 
 ### Fixed

@@ -95,7 +95,23 @@ def _emit(result: dict, *, as_json: bool) -> int:
             # start の警告は {"code", "message", ...} の辞書。check の警告（文字列）とは別。
             text = item.get("message", "") if isinstance(item, dict) else str(item)
             print(t("cli_provenance.check_warning", message=text), file=sys.stderr)
+        if result.get("status") == "started" and execution:
+            print(t("cli_provenance.finish_hint", execution=execution))
     return 0 if result.get("valid", True) else 1
+
+
+def _with_finish_command(result: dict) -> dict:
+    """start の結果に、続けて打つ finish の形を足す（finish は --path を受けないため写し間違えやすい）。"""
+    execution = result.get("execution_id")
+    if result.get("status") != "started" or not execution:
+        return result
+    return {
+        **result,
+        "finish_command": (
+            f"docsweep provenance finish --execution {execution} "
+            "--result <completed|partial|failed|cancelled>"
+        ),
+    }
 
 
 def cmd_provenance(args: argparse.Namespace) -> int:
@@ -125,6 +141,8 @@ def cmd_provenance(args: argparse.Namespace) -> int:
                 metadata=_metadata(args, cfg),
                 notes=args.notes,
             )
+            if isinstance(result, dict):
+                result = _with_finish_command(result)
         elif action == "finish":
             evidence_refs = ";".join(
                 [value for value in getattr(args, "evidence_ref", []) if value]

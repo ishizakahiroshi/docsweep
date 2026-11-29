@@ -757,6 +757,45 @@ def _nonstandard_context_statuses(text: str) -> list[tuple[str, str]]:
     return found
 
 
+_DONE_STATUS_WORDS = frozenset({"done", "fix"})
+_EMPTY_CELL_WORDS = frozenset({"", "-", "—", "–"})
+
+
+def _done_contexts_without_execution(text: str) -> list[str]:
+    """context配分 で種別が done（旧表記 fix）なのに、AI実行 の列が無いか空の C の一覧。
+
+    C を実行し終えてから振り返りで provenance を足す、が繰り返し起きた（start を打つ前に
+    実装が終わると、表にも台帳にも実行した AI が残らない）。done の行に実行の記録が無いことを
+    check で気づけるようにする。
+    """
+    lines = text.splitlines()
+    section, _lang = _find_context_section(lines)
+    if section is None:
+        return []
+    end = next((i for i in range(section + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    header = next((i for i in range(section + 1, end) if lines[i].lstrip().startswith("|")), None)
+    if header is None:
+        return []
+    header_cells = [part.strip() for part in lines[header].strip().strip("|").split("|")]
+    status_col = next((i for i, value in enumerate(header_cells) if value in _STATUS_COLUMNS), None)
+    if status_col is None:
+        return []
+    ai_col = next((i for i, value in enumerate(header_cells) if value in _AI_EXECUTION_COLUMNS), None)
+    found: list[str] = []
+    for line in lines[header + 2:end]:
+        if not line.lstrip().startswith("|"):
+            break
+        cells = [part.strip() for part in line.strip().strip("|").split("|")]
+        if len(cells) <= status_col:
+            continue
+        if cells[status_col].strip("*` ").lower() not in _DONE_STATUS_WORDS:
+            continue
+        recorded = ai_col is not None and len(cells) > ai_col and cells[ai_col].strip("*` ") not in _EMPTY_CELL_WORDS
+        if not recorded:
+            found.append(cells[0])
+    return found
+
+
 _CORRECTION_NOTE = "ai-metadata-corrected"
 
 
@@ -1221,6 +1260,15 @@ def check_document(
                 section=_CONTEXT_SECTION,
                 context=context,
                 value=value,
+            )
+        )
+    for context in _done_contexts_without_execution(text):
+        warnings.append(
+            t(
+                "provenance.context_done_without_execution",
+                section=_CONTEXT_SECTION,
+                context=context,
+                column=" / ".join(column_variants("ai_execution")),
             )
         )
     for ref in table_refs - set(refs):

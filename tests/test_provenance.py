@@ -693,6 +693,51 @@ def test_check_warns_on_nonstandard_context_status(tmp_path: Path):
     assert "C5" in flagged[1] and "実装・検証済み" in flagged[1]
 
 
+def test_check_warns_on_done_context_without_execution(tmp_path: Path):
+    """done の C に実行の記録が無ければ警告する（C を終えてから provenance を足す型への検査）。"""
+    project, config = _config(tmp_path)
+    doc = new_doc("plan", "done-without-run", project_dir=project, config=config, offset_days={})
+    initialize_document(doc.path, project_dir=project, config=config, metadata=_metadata())
+    body = doc.path.read_text(encoding="utf-8").replace(
+        "| C1 | planned | <TODO> | — |",
+        "| C1 | done | 記録なしで終えた | — |\n"
+        "| C2 | planned | 未着手 | — |\n"
+        "| C3 | done | これから記録する | — |",
+    )
+    doc.path.write_text(body, encoding="utf-8")
+
+    before = check_document(doc.path, project_dir=project, config=config)
+    assert before["valid"] is True
+    flagged = [w for w in before["warnings"] if "done" in w and "planned / done" not in w]
+    assert [w for w in flagged if "C1" in w] and [w for w in flagged if "C3" in w]
+    assert not [w for w in flagged if "C2" in w]
+
+    started = start_execution(
+        doc.path, project_dir=project, config=config, contexts=["C3"], role="implementation",
+        metadata=AIMetadata.resolve(agent="claude", model_source="runtime"),
+    )
+    finish_execution(started["execution_id"], config=config, result="completed")
+
+    after = check_document(doc.path, project_dir=project, config=config)
+    still = [w for w in after["warnings"] if "done" in w and "planned / done" not in w]
+    assert [w for w in still if "C1" in w]
+    assert not [w for w in still if "C3" in w]
+
+
+def test_start_result_names_the_finish_command(capsys):
+    """start の後に打つ finish の形を出す（finish は --path を受けない）。"""
+    from docsweep.cli.commands.provenance import _emit, _with_finish_command
+
+    result = _with_finish_command({"status": "started", "execution_id": "AIX-TEST-1", "warnings": []})
+    assert result["finish_command"].startswith("docsweep provenance finish --execution AIX-TEST-1 --result ")
+    assert "--path" not in result["finish_command"]
+    assert _with_finish_command({"status": "checked", "execution_id": "AIX-TEST-1"}).get("finish_command") is None
+
+    _emit(result, as_json=False)
+    out = capsys.readouterr().out
+    assert "--execution AIX-TEST-1" in out
+
+
 _PLAN_WITH_FILES = """\
 # [計画] sample
 
