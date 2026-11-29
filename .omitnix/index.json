@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "0111f8c301ec56ea53dfb95b15810ef2bdc670fe",
+    "commit": "b59c9f46ec3a68d839ea12d3f688def5a21bb629",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 408,
-    "analyzed": 264,
+    "discovered": 409,
+    "analyzed": 265,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 135,
@@ -8277,6 +8277,35 @@
         "summary": {
           "state": "value",
           "value": "文書を移したとき、provenance 台帳の work_path も移した先へ付け替わること。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_publish_workflow.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "publish.yml（PyPI 公開）の入口と順序を固定する。"
         },
         "authentication": {
           "state": "not_configured"
