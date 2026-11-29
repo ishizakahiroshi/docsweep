@@ -833,6 +833,7 @@
   "web.project_outside_roots": "スキャンルートの外の project です",
   "web.not_found": "見つかりません",
   "web.only_md_readable": "ここで読めるのは .md ファイルだけです",
+  "web.not_utf8": "このファイルは UTF-8 で読めないため、ここでは編集できません",
   "web.expected_mtime_float": "expected_mtime は数値で指定してください",
   "web.unknown_field": "未知のフィールドです: {field}",
   "web.invalid_iso_date": "ISO 日付ではありません: {value}",

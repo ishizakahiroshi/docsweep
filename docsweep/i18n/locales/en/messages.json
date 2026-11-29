@@ -833,6 +833,7 @@
   "web.project_outside_roots": "project outside scan roots",
   "web.not_found": "not found",
   "web.only_md_readable": "only .md files are readable here",
+  "web.not_utf8": "This file cannot be read as UTF-8, so it cannot be edited here",
   "web.expected_mtime_float": "expected_mtime must be float",
   "web.unknown_field": "unknown field: {field}",
   "web.invalid_iso_date": "Not an ISO date: {value}",

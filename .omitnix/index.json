@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "2a472b466d6014fd2a51802d00edd5cc3cdae4ec",
+    "commit": "db468edb2ee8ca10c28f76a645f20c53261cb773",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 418,
-    "analyzed": 274,
+    "discovered": 419,
+    "analyzed": 275,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 135,
@@ -6843,6 +6843,35 @@
         "summary": {
           "state": "value",
           "value": "C2 (wings): capture — heuristics / Mock LLM / save flow の単体テスト。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_cards_raw_non_utf8.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "``/api/cards/raw`` は UTF-8 で読めない文書に 500 ではなく 4xx と理由を返す。"
         },
         "authentication": {
           "state": "not_configured"

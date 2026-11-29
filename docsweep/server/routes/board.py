@@ -580,6 +580,9 @@ def card_raw(
         raise HTTPException(status_code=400, detail=t("web.only_md_readable"))
     try:
         text = resolved.open("r", encoding="utf-8", newline="").read()
+    except UnicodeDecodeError as e:
+        # UTF-8 で読めない文書は編集させない（編集ペインはこの応答を見て編集を閉じる）。
+        raise HTTPException(status_code=422, detail=t("web.not_utf8")) from e
     except OSError as e:
         raise HTTPException(status_code=500, detail=str(e)) from e
     from ...config import config_for_project
