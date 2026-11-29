@@ -27,6 +27,7 @@ import os
 import shutil
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 
@@ -397,6 +398,70 @@ def _undo_key(entry: dict) -> tuple[str, str] | None:
     return _path_key(str(dst)), _path_key(str(src))
 
 
+class _RestoredItems:
+    """移動ログの ``restore`` 行から、どのバッチのどの項目を戻し済みかを引く。
+
+    同じ文書を archive → undo → もう一度 archive すると、archive 側と元の場所の組は前と同じに
+    なる。組だけで照合すると、新しいバッチの項目まで「戻し済み」と見なしてしまうので、
+    restore 行に書いた batch_id も合わせて照合する。batch_id の無い古い restore 行だけは、
+    今までどおり組だけで照合する。
+    """
+
+    def __init__(self, entries: list[dict]) -> None:
+        self._by_batch: set[tuple[str, tuple[str, str]]] = set()
+        self._legacy: set[tuple[str, str]] = set()
+        for e in entries:
+            if e.get("op") != "restore":
+                continue
+            key = _undo_key(e)
+            if key is None:
+                continue
+            bid = e.get("batch_id")
+            if bid:
+                self._by_batch.add((str(bid), key))
+            else:
+                self._legacy.add(key)
+
+    def __contains__(self, entry: object) -> bool:
+        if not isinstance(entry, dict):
+            return False
+        key = _undo_key(entry)
+        if key is None:
+            return False
+        if key in self._legacy:
+            return True
+        bid = entry.get("batch_id")
+        return bool(bid) and (str(bid), key) in self._by_batch
+
+
+def _parse_ts(value: object) -> datetime | None:
+    """移動ログの ts（offset 付きの ISO 8601）を比べられる形にする。読めなければ None。"""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        try:
+            parsed = parsed.astimezone()
+        except (OSError, OverflowError, ValueError):
+            return None
+    return parsed
+
+
+def _batch_time(entries: list[dict], bid: str) -> datetime | None:
+    """そのバッチで最後に移した時刻。ts の無い行しか無ければ None。"""
+    latest: datetime | None = None
+    for e in entries:
+        if e.get("batch_id") != bid or e.get("op") not in _UNDOABLE_MOVE_OPS:
+            continue
+        parsed = _parse_ts(e.get("ts"))
+        if parsed is not None and (latest is None or parsed > latest):
+            latest = parsed
+    return latest
+
+
 def _ref_key(entry: dict) -> tuple[str, str, str, str, str]:
     """``ref_rewrite`` と、それを取り消した ``ref_restore`` を突き合わせるキー。"""
     return (
@@ -516,19 +581,14 @@ def _find_latest_undoable_batch(entries: list[dict]) -> str | None:
     済みなら飛ばし、次に古いバッチを返す。batch_id を持たない古いエントリは
     Undo 対象外（None を返す）。
     """
-    restored_items = {
-        key for e in entries
-        if e.get("op") == "restore"
-        for key in [_undo_key(e)]
-        if key is not None
-    }
+    restored_items = _RestoredItems(entries)
     for e in reversed(entries):
         if e.get("op") not in _UNDOABLE_MOVE_OPS:
             continue
         bid = e.get("batch_id")
         if not bid:
             continue
-        if _undo_key(e) in restored_items:
+        if e in restored_items:
             continue
         return bid
     return None
@@ -537,12 +597,15 @@ def _find_latest_undoable_batch(entries: list[dict]) -> str | None:
 def undo_last_batch(*, config: Config) -> UndoResult:
     """直近の archive バッチ（最新の未復元 batch_id）を逆操作で元の場所へ戻す。
 
-    各 archive ルートを順番に走査し、最初に見つかった「Undo 対象バッチ」だけを処理する
-    （複数 root に跨る同時 archive は実運用で稀なので単純化）。restore エントリを追記して
-    二重 Undo を防ぐ。
+    全部の root の移動ログから未復元のバッチを集め、最後に移した時刻（ts）がいちばん新しい
+    バッチを選ぶ（ts の読めないバッチは後回し。同じ時刻なら roots の並び順で先の root）。
+    1 回の操作で複数の root をまたいで移したバッチ（同じ batch_id）は、全部の root で
+    まとめて戻す。restore エントリを追記して二重 Undo を防ぐ。
     """
     result = UndoResult(batch_id=None)
-    for root in config.roots:
+    logs: list[tuple[Path, list[dict], list[tuple[dict, str]]]] = []
+    candidates: list[tuple[bool, datetime | None, int, str]] = []
+    for index, root in enumerate(config.roots):
         raw_entries = _read_log(root)
         # 記録を信頼しない: 実行する行は、その root（か queue の実体）の中の文書だけを指す
         # docsweep の形の行に限る。外れた行はバッチ選びにも使わない（仕込まれた行が利用者の
@@ -556,78 +619,99 @@ def undo_last_batch(*, config: Config) -> UndoResult:
                 entries.append(e)
             elif isinstance(e, dict):
                 rejected.append((e, reason))
+        logs.append((root, entries, rejected))
         bid = _find_latest_undoable_batch(entries)
-        if not bid:
-            continue
-        for e, reason in rejected:
-            if e.get("batch_id") == bid:
-                result.failed.append({
-                    "path": str(e.get("src") or ""),
-                    "field": e.get("field"),
-                    "error": t("services_archive.undo_entry_rejected", reason=reason),
-                })
-        batch = [
-            e for e in entries
-            if e.get("batch_id") == bid and e.get("op") in _UNDOABLE_MOVE_OPS
-        ]
-        restored_items = {
-            key for e in entries
-            if e.get("op") == "restore"
-            for key in [_undo_key(e)]
-            if key is not None
-        }
-        # A previous undo may have restored only some entries in a batch.  Do
-        # not attempt to move those files a second time; continue with the
-        # remaining items in the same batch.
-        batch = [e for e in batch if _undo_key(e) not in restored_items]
-        result.batch_id = bid
-        # 参照の書き換えは移動の後に行ったので、先に戻す（書き換えた文書が同じバッチで
-        # 動いていても、記録した場所にあるうちに戻せる）。
-        _restore_ref_rewrites(root, entries, bid, result)
-        still_archived: set[str] = set()
-        for entry in batch:
-            still_archived.add(_path_key(str(entry["src"])))
-            src = Path(entry["src"])  # 元の場所
-            dst = Path(entry.get("dst") or "")  # archive 配下
-            if not dst.is_file():
-                result.failed.append(
-                    {"path": str(dst), "error": t("services_archive.undo_source_missing")}
-                )
-                continue
-            if src.exists():
-                result.failed.append(
-                    {"path": str(src), "error": t("services_archive.undo_destination_exists")}
-                )
-                continue
-            try:
-                src.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(dst), str(src))
-            except OSError as e:
-                result.failed.append({"path": str(dst), "error": str(e)})
-                continue
-            # restore エントリを追記（同じ batch_id を付けて二重 Undo を防ぐ）
-            append_move_log(
-                root,
-                MoveLogEntry(
-                    ts=_now_iso(), op="restore",
-                    project=entry.get("project") or "",
-                    status=entry.get("status"),
-                    src=str(dst), dst=str(src),
-                    batch_id=bid,
-                ),
-            )
-            # provenance 台帳の work_path も戻した場所へ付け替える（失敗しても復元は戻さない）。
-            follow_move_safely(
-                dst, src, project_dir=partial(_restored_project_dir, src, root, config)
-            )
-            result.restored.append(UndoEntry(
-                src=str(src), dst=str(dst),
-                project=entry.get("project") or "",
-                state=entry.get("status"),
-            ))
-            still_archived.discard(_path_key(str(src)))
-        # 移送の直前に書き換えたラベルは、ファイルを元の場所へ戻してから書き戻す。
-        _restore_state_rewrites(root, entries, bid, result, still_archived=still_archived)
-        # 最初に見つかった root で 1 バッチだけ Undo して終わる
+        if bid:
+            when = _batch_time(entries, bid)
+            candidates.append((when is not None, when, index, bid))
+    if not candidates:
         return result
+    timed = [c for c in candidates if c[0]]
+    if timed:
+        newest = max(c[1] for c in timed)  # type: ignore[type-var]
+        bid = min((c for c in timed if c[1] == newest), key=lambda c: c[2])[3]
+    else:
+        bid = min(candidates, key=lambda c: c[2])[3]
+    result.batch_id = bid
+    for root, entries, rejected in logs:
+        _undo_batch_in_root(root, entries, rejected, bid, config, result)
     return result
+
+
+def _undo_batch_in_root(
+    root: Path,
+    entries: list[dict],
+    rejected: list[tuple[dict, str]],
+    bid: str,
+    config: Config,
+    result: UndoResult,
+) -> None:
+    """1 つの root の移動ログにある、バッチ ``bid`` のまだ戻していない分を戻す。"""
+    restored_items = _RestoredItems(entries)
+    # A previous undo may have restored only some entries in a batch.  Do
+    # not attempt to move those files a second time; continue with the
+    # remaining items in the same batch.
+    batch = [
+        e for e in entries
+        if e.get("batch_id") == bid
+        and e.get("op") in _UNDOABLE_MOVE_OPS
+        and e not in restored_items
+    ]
+    if not any(e.get("batch_id") == bid for e in entries) and not any(
+        e.get("batch_id") == bid for e, _reason in rejected
+    ):
+        return
+    for e, reason in rejected:
+        if e.get("batch_id") == bid:
+            result.failed.append({
+                "path": str(e.get("src") or ""),
+                "field": e.get("field"),
+                "error": t("services_archive.undo_entry_rejected", reason=reason),
+            })
+    # 参照の書き換えは移動の後に行ったので、先に戻す（書き換えた文書が同じバッチで
+    # 動いていても、記録した場所にあるうちに戻せる）。
+    _restore_ref_rewrites(root, entries, bid, result)
+    still_archived: set[str] = set()
+    for entry in batch:
+        still_archived.add(_path_key(str(entry["src"])))
+        src = Path(entry["src"])  # 元の場所
+        dst = Path(entry.get("dst") or "")  # archive 配下
+        if not dst.is_file():
+            result.failed.append(
+                {"path": str(dst), "error": t("services_archive.undo_source_missing")}
+            )
+            continue
+        if src.exists():
+            result.failed.append(
+                {"path": str(src), "error": t("services_archive.undo_destination_exists")}
+            )
+            continue
+        try:
+            src.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(dst), str(src))
+        except OSError as e:
+            result.failed.append({"path": str(dst), "error": str(e)})
+            continue
+        # restore エントリを追記（同じ batch_id を付けて二重 Undo を防ぐ）
+        append_move_log(
+            root,
+            MoveLogEntry(
+                ts=_now_iso(), op="restore",
+                project=entry.get("project") or "",
+                status=entry.get("status"),
+                src=str(dst), dst=str(src),
+                batch_id=bid,
+            ),
+        )
+        # provenance 台帳の work_path も戻した場所へ付け替える（失敗しても復元は戻さない）。
+        follow_move_safely(
+            dst, src, project_dir=partial(_restored_project_dir, src, root, config)
+        )
+        result.restored.append(UndoEntry(
+            src=str(src), dst=str(dst),
+            project=entry.get("project") or "",
+            state=entry.get("status"),
+        ))
+        still_archived.discard(_path_key(str(src)))
+    # 移送の直前に書き換えたラベルは、ファイルを元の場所へ戻してから書き戻す。
+    _restore_state_rewrites(root, entries, bid, result, still_archived=still_archived)

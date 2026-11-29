@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "3f6fa40749a7361dcd1c43ed0af7ea506115ac42",
+    "commit": "559ac9950a387d2b04724714166dd0ef9d5f14ba",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 414,
-    "analyzed": 270,
+    "discovered": 415,
+    "analyzed": 271,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 135,
@@ -9060,6 +9060,35 @@
         "summary": {
           "state": "value",
           "value": "services/archive.py の Undo 機能（undo_last_batch）のテスト。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_undo_batch_selection.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "undo が戻すバッチの選び方と、release close の released_in の書き戻し。"
         },
         "authentication": {
           "state": "not_configured"

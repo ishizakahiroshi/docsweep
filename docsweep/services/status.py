@@ -323,6 +323,33 @@ def log_state_rewrite(
             )
 
 
+def log_field_rewrite(
+    root: Path,
+    project: str,
+    path: str,
+    field_name: str,
+    before: str | None,
+    after: str | None,
+    *,
+    status: str | None,
+    batch_id: str,
+) -> None:
+    """archive の直前に書き換えた frontmatter の 1 項目を、移送と同じ batch_id で残す。
+
+    ``release close`` の ``released_in`` のように、状態の遷移ではない書き換えも undo で戻す。
+    ``before`` / ``after`` は書き換える前・後の行の右辺（行が無かったときは ``None``）。
+    """
+    with _move_log_lock(root):
+        append_move_log(
+            root,
+            MoveLogEntry(
+                ts=_now_iso(), op=STATE_REWRITE_OP, project=project,
+                status=status, src=path, dst=None,
+                batch_id=batch_id, field=field_name, before=before, after=after,
+            ),
+        )
+
+
 def log_state_restore(root: Path, project: str, entry: dict, *, batch_id: str) -> None:
     """``state_rewrite`` を書き戻したことを残す（同じ書き戻しを二度しない）。"""
     with _move_log_lock(root):

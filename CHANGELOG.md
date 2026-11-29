@@ -17,6 +17,9 @@
 ### Fixed
 
 - `promote` と `apply --action promote|discard` が、archive 先を拒まれた文書のラベルを書き換えたままにしないようにした（移送先の確かめをラベルの書き換えより先に行う）。
+- 同じ文書を archive → `undo` → もう一度 archive した後の `undo` が、いま移したバッチではなく、より古い別のバッチを戻していたのを直した。
+- スキャンルートが複数のとき、`undo` が root の並び順で先の root のバッチを戻していたのを直した。いちばん新しく移したバッチを戻し、1 回の操作で複数の root をまたいで移した分は、全部の root でまとめて戻す。
+- `release close` が書いた `released_in` を、`undo` で移動と一緒に元へ戻すようにした。
 
 ### Changed
 

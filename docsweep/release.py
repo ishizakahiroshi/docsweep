@@ -347,7 +347,9 @@ def close_release(
     from . import move_refs
     from .archive import new_batch_id
     from .engine import _project_dir_for, run_scan
+    from .services.frontmatter import _read_current as _read_frontmatter_value
     from .services.frontmatter import update_frontmatter_field
+    from .services.status import log_field_rewrite
 
     exact_tag = validate_git_tag(tag)
     result = ReleaseCloseResult(tag=exact_tag, dry_run=dry_run)
@@ -499,16 +501,22 @@ def close_release(
         source_path = Path(rec.path)
         original_source_text: str | None = None
         metadata_mtime: float | None = None
+        released_in_before: str | None = None
+        released_in_after: str | None = None
         try:
             original_source_text = source_path.open(
                 "r", encoding="utf-8", newline=""
             ).read()
             if rec.released_in != exact_tag:
+                released_in_before = _read_frontmatter_value(original_source_text, "released_in")
                 metadata = update_frontmatter_field(
                     source_path, "released_in", exact_tag, expected_mtime=rec.mtime
                 )
                 metadata_mtime = metadata.new_mtime
                 rec.released_in = exact_tag
+                released_in_after = _read_frontmatter_value(
+                    source_path.open("r", encoding="utf-8", newline="").read(), "released_in"
+                )
             move = _archive_doc_for_release(doc, config, batch_id=batch_id)
             result.moved.append(move.to_dict())
             done_moves.append(
@@ -567,6 +575,22 @@ def close_release(
                 except (OSError, UnicodeError, ValueError) as rollback_exc:
                     failure["released_in_rollback_error"] = str(rollback_exc)
             result.failed.append(failure)
+        else:
+            if metadata_mtime is not None:
+                # 移し終えた後に、書いた released_in を同じバッチの記録に残し、undo で
+                # 移動と一緒に書き戻せるようにする（移送が失敗して巻き戻した分は残さない）。
+                try:
+                    log_field_rewrite(
+                        log_root, rec.project, str(source_path), "released_in",
+                        released_in_before, released_in_after,
+                        status=rec.state, batch_id=batch_id,
+                    )
+                except OSError as exc:
+                    result.failed.append({
+                        "path": rec.path,
+                        "error": str(exc),
+                        "reason": "undo_record_failed",
+                    })
     # 親と子を同じリリースで移しても子の参照が新しい場所を向くよう、移し終えてから書き換える。
     refs = move_refs.rewrite_refs_by_project(done_moves, config=config, batch_id=batch_id)
     result.ref_updates = [u.to_dict() for u in refs.updates]
