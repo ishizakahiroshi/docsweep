@@ -35,7 +35,7 @@ from .routes import graph as graph_routes
 from .routes import resurrect as resurrect_routes
 from .i18n import LANG_COOKIE, SUPPORTED_LANGS, get_messages, resolve_lang
 from .sanitize import sanitize_html
-from .security import TOKEN_COOKIE, check_token, resolve_under_roots
+from .security import TOKEN_COOKIE, check_token, is_cross_origin_write, resolve_under_roots
 
 _DIR = Path(__file__).parent
 TEMPLATES = Jinja2Templates(directory=str(_DIR / "templates"))
@@ -169,6 +169,17 @@ def create_app(
                     {"detail": t("web.read_only")},
                     status_code=403,
                 )
+        return await call_next(request)
+
+    @app.middleware("http")
+    async def _same_origin_guard(request: Request, call_next):
+        """状態を変える要求が別の origin のページから来たら 403（CSRF の多層防御）。
+
+        同じ 127.0.0.1 の別ポートは same-site なので Cookie が付いて届く。看板の JS は
+        同じ origin から送るので影響しない。
+        """
+        if is_cross_origin_write(request):
+            return JSONResponse({"detail": t("web.cross_origin_refused")}, status_code=403)
         return await call_next(request)
 
     @app.middleware("http")

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "42d4b0fd3ed00391ebea759caf632c307d5da3b7",
+    "commit": "2a472b466d6014fd2a51802d00edd5cc3cdae4ec",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 417,
-    "analyzed": 273,
+    "discovered": 418,
+    "analyzed": 274,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 135,
@@ -9350,6 +9350,35 @@
         "summary": {
           "state": "value",
           "value": "UX W4（C4）の画面側の配線をテストで固定する。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_web_csrf.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "Web UI の状態を変える要求は、Cookie だけでは通さず、別の origin からも通さない。"
         },
         "authentication": {
           "state": "not_configured"

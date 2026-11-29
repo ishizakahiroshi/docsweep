@@ -826,6 +826,7 @@
   "web.token_required": "token が必要です",
   "web.invalid_token": "token が無いか、正しくありません",
   "web.read_only": "サーバーは読み取り専用です",
+  "web.cross_origin_refused": "別のページから送られた変更を断りました（送り元が一致しません）",
   "web.path_outside_roots": "スキャンルートの外のパスです",
   "web.path_outside_roots_or_not_file": "スキャンルートの外のパスか、ファイルではありません",
   "web.path_out_of_scope_or_not_md": "範囲外のパスか、.md ではありません",

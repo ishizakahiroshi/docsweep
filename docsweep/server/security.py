@@ -20,6 +20,9 @@ from ..i18n import t
 TOKEN_COOKIE = "docsweep_token"
 TOKEN_HEADER = "x-docsweep-token"
 
+# 状態を変えない要求。これ以外（POST など）は Cookie だけでは認証しない。
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
 
 def check_token(
     request: Request,
@@ -33,10 +36,19 @@ def check_token(
     hybrid 移行中は不正な上位候補があっても下位候補を試す。たとえば古い Cookie が
     残っていても、正しい初回 URL token で再認証できる。``detail`` を省くと
     表示言語の「token が必要です」を返す。
+
+    状態を変える要求（GET / HEAD / OPTIONS 以外）では Cookie を候補にしない。同じ
+    127.0.0.1 の別ポートのページは same-site なので、SameSite=Strict の Cookie も付いて
+    届く。ページの JS が付けるヘッダか、form / query の token が合うときだけ通す。
     """
     expected = request.app.state.docsweep.token
+    cookie = (
+        request.cookies.get(TOKEN_COOKIE)
+        if request.method.upper() in SAFE_METHODS
+        else None
+    )
     candidates = (
-        request.cookies.get(TOKEN_COOKIE),
+        cookie,
         request.headers.get(TOKEN_HEADER),
         token_q,
     )
@@ -46,6 +58,29 @@ def check_token(
     ):
         return
     raise HTTPException(status_code=status_code, detail=detail or t("web.token_required"))
+
+
+def is_cross_origin_write(request: Request) -> bool:
+    """状態を変える要求が、別の origin のページから来たと分かるときに True。
+
+    ``Sec-Fetch-Site`` があれば same-origin / none 以外を別の origin とみなす（同じ
+    127.0.0.1 の別ポートは same-site で届く）。無ければ ``Origin`` を見て、自分の
+    scheme://host と違えば別の origin とする。どちらも無いクライアント（curl など）は
+    ここでは止めず、token の確認に任せる。
+    """
+    if request.method.upper() in SAFE_METHODS:
+        return False
+    fetch_site = request.headers.get("sec-fetch-site")
+    if fetch_site is not None:
+        return fetch_site.strip().lower() not in ("same-origin", "none")
+    origin = request.headers.get("origin")
+    if origin is None:
+        return False
+    host = request.headers.get("host")
+    if not host:
+        return True
+    expected = f"{request.url.scheme}://{host}".lower()
+    return origin.strip().rstrip("/").lower() != expected
 
 
 def _is_under(child: Path, parent: Path) -> bool:

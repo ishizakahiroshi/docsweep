@@ -826,6 +826,7 @@
   "web.token_required": "token required",
   "web.invalid_token": "invalid or missing token",
   "web.read_only": "server is read-only",
+  "web.cross_origin_refused": "Refused a change sent from another page (origin does not match)",
   "web.path_outside_roots": "path outside scan roots",
   "web.path_outside_roots_or_not_file": "path outside scan roots or not a file",
   "web.path_out_of_scope_or_not_md": "path out of scope or not .md",

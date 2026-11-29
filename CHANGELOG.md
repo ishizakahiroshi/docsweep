@@ -16,6 +16,8 @@
 - link が git に追跡されているかを確かめる `git ls-files` を、リポジトリの設定の fsmonitor・hooks を使わず、パスを字面どおりに読む形で呼ぶようにした。
 - provenance 台帳の lock を docsweep 専用の名前（`<台帳>.docsweep-lock`）にし、古い lock を消すのは docsweep が書いたものだけにした。台帳の隣にある利用者の `*.lock` を消さない。
 - プロジェクトの `.docsweep.yaml` の `release_tracking.tag_pattern` は、プリセット名（`semver` / `semver_no_v` / `semver_optional_v`）だけを受けるようにした。独自の正規表現は `~/.docsweep/config.yaml` でだけ書ける。
+- Web UI の状態を変える要求（POST など）を、Cookie の token だけでは通さないようにした。ヘッダ `X-Docsweep-Token` か form / query の token が要る。看板の画面は今までどおり動く。
+- Web UI の状態を変える要求が、別の origin のページ（同じ 127.0.0.1 の別ポートを含む）から来たと分かるときは 403 にした。
 ### Fixed
 
 - `promote` と `apply --action promote|discard` が、archive 先を拒まれた文書のラベルを書き換えたままにしないようにした（移送先の確かめをラベルの書き換えより先に行う）。
