@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "bea4d620a287a193d02d7b9efe6d0193667668f5",
+    "commit": "0111f8c301ec56ea53dfb95b15810ef2bdc670fe",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 407,
-    "analyzed": 263,
+    "discovered": 408,
+    "analyzed": 264,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 135,
@@ -8074,6 +8074,35 @@
         "summary": {
           "state": "value",
           "value": "``docsweep new`` の --project-dir 省略時の自動検出。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_notify_windows.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "notify の Windows 通知: 文書由来の文字列を PowerShell のスクリプトへ埋め込まない。"
         },
         "authentication": {
           "state": "not_configured"

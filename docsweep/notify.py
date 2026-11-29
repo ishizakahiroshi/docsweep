@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -43,26 +44,43 @@ def Path_name(path: str) -> str:
     return path.replace("\\", "/").rsplit("/", 1)[-1]
 
 
+# 通知に出す文字列は文書由来（H1 など）なので、PowerShell のスクリプトへ埋め込まない。
+# スクリプトは固定の文字列にし、title / body は環境変数で渡す。
+_WINDOWS_TOAST_SCRIPT = (
+    "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, "
+    "ContentType = WindowsRuntime] > $null; "
+    "$template = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent("
+    "[Windows.UI.Notifications.ToastTemplateType]::ToastText02); "
+    "$text = $template.GetElementsByTagName('text'); "
+    "$text.Item(0).AppendChild($template.CreateTextNode($env:DOCSWEEP_NOTIFY_TITLE)) | Out-Null; "
+    "$text.Item(1).AppendChild($template.CreateTextNode($env:DOCSWEEP_NOTIFY_BODY)) | Out-Null; "
+    "$toast = [Windows.UI.Notifications.ToastNotification]::new($template); "
+    "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('docsweep')"
+    ".Show($toast)"
+)
+
+_NOTIFY_TEXT_MAX = 300
+
+
+def _notify_text(s: str) -> str:
+    """制御文字（NUL を含む）を除き、長さを切る。環境変数に入れられる形にする。"""
+    cleaned = "".join(ch for ch in s if ch.isprintable() or ch == " ")
+    return cleaned[:_NOTIFY_TEXT_MAX]
+
+
 def send_os_notification(title: str, body: str) -> tuple[bool, str, str]:
     """(ok, backend, detail)."""
     if sys.platform == "win32":
-        # PowerShell BalloonTip（依存ゼロ）
-        ps = (
-            f"[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, "
-            f"ContentType = WindowsRuntime] > $null; "
-            f"$template = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent("
-            f"[Windows.UI.Notifications.ToastTemplateType]::ToastText02); "
-            f"$text = $template.GetElementsByTagName('text'); "
-            f"$text.Item(0).AppendChild($template.CreateTextNode({_ps_quote(title)})) | Out-Null; "
-            f"$text.Item(1).AppendChild($template.CreateTextNode({_ps_quote(body)})) | Out-Null; "
-            f"$toast = [Windows.UI.Notifications.ToastNotification]::new($template); "
-            f"[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('docsweep')"
-            f".Show($toast)"
-        )
+        # PowerShell トースト（依存ゼロ）
+        env = {
+            **os.environ,
+            "DOCSWEEP_NOTIFY_TITLE": _notify_text(title),
+            "DOCSWEEP_NOTIFY_BODY": _notify_text(body),
+        }
         try:
             proc = subprocess.run(
-                ["powershell", "-NoProfile", "-Command", ps],
-                capture_output=True, timeout=15, check=False,
+                ["powershell", "-NoProfile", "-Command", _WINDOWS_TOAST_SCRIPT],
+                capture_output=True, timeout=15, check=False, env=env,
             )
             if proc.returncode == 0:
                 return True, "windows-toast", ""
@@ -71,7 +89,6 @@ def send_os_notification(title: str, body: str) -> tuple[bool, str, str]:
             return False, "windows-toast", str(e)
 
     if sys.platform == "darwin":
-        script = f'display notification {_ps_quote(body)} with title {_ps_quote(title)}'
         # osascript uses AppleScript quotes differently
         script = f'display notification "{_escape_as(body)}" with title "{_escape_as(title)}"'
         try:
@@ -94,10 +111,6 @@ def send_os_notification(title: str, body: str) -> tuple[bool, str, str]:
         except (OSError, subprocess.SubprocessError) as e:
             return False, "notify-send", str(e)
     return False, "none", t("notify.no_backend")
-
-
-def _ps_quote(s: str) -> str:
-    return "'" + s.replace("'", "''") + "'"
 
 
 def _escape_as(s: str) -> str:
