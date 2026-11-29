@@ -21,11 +21,14 @@
 # work_policy: private   # private requires Git ignore and is excluded from export
 # secret_policy: block   # block high-confidence secrets; warn / off are explicit alternatives
 
-# --- AI author / execution provenance（個人globalでのopt-in推奨） ---
+# --- AI author / execution provenance（有効にするのは個人 global だけ） ---
+# このファイルでは有効にできない（enabled: true と manager: docsweep は global でだけ効く）。
+# ここでできるのは、無効にすること・manager: repo への委譲・台帳の場所の変更（このプロジェクトか
+# ~/.docsweep の中の .csv だけ）・project_id などの付記。
 # provenance:
-#   enabled: true
-#   manager: docsweep       # docsweep | repo | disabled
-#   ledger: provenance/ai-executions.csv  # 宣言したconfigファイルからの相対path
+#   enabled: false          # このプロジェクトだけ止める
+#   manager: repo           # repo | disabled
+#   ledger: local/aix.csv   # このファイルからの相対path（.csv・プロジェクトの中だけ）
 #   project_id: sample      # 省略時はproject directory名
 #   actor_key: your-key
 #   # manager: repo のときだけ使用。汎用台帳へ書かずrepo固有skillへ委譲する。
@@ -62,6 +65,8 @@
 # <work_dir>/archive（既定 docs/local/archive）、work_policy: shared なら archive/。
 # private queue の文書を Git 追跡され得る場所へ黙って出さないための既定。
 # repo 直下 archive/ を従来どおり使いたい場合は下行を有効にして明示する。
+# このファイルの archive_dir はプロジェクト（か作業 queue）の中だけを指せる。
+# プロジェクトの外へ移したいときは ~/.docsweep/config.yaml の archive_dir に書く。
 # archive_dir: archive
 
 # archive の中のフォルダ構成。flat（既定）は archive 直下へ平置き、mirror は queue 内の

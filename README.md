@@ -519,6 +519,10 @@ provenance:
   actor_key: your-key
 ```
 
+`enabled: true` と `manager: docsweep` は個人の `~/.docsweep/config.yaml` でだけ効きます。
+プロジェクトの `.docsweep.yaml` でできるのは、無効にすること・`manager: repo` への委譲・
+台帳の場所の変更（そのプロジェクトか `~/.docsweep` の中の `.csv` だけ）です。
+
 新規作成時は現在AIの取得可能なmetadataを明示します。exact model IDを取得できない場合は
 推測せず `unknown`、取得元は `unavailable` または実際の取得経路を指定します。
 

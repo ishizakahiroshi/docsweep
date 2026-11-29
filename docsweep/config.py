@@ -671,6 +671,18 @@ def _merge(base: dict, override: dict) -> dict:
     return out
 
 
+def _project_ledger_allowed(ledger: Path, project_base: Path, global_base: Path) -> bool:
+    """project の層が指す provenance 台帳を採ってよいか（.csv で、project か global の中）。"""
+    if ledger.suffix.lower() != ".csv":
+        return False
+    try:
+        real = ledger.resolve()
+        bases = [project_base.resolve(), global_base.resolve()]
+    except (OSError, RuntimeError):
+        return False
+    return any(real == base or real.is_relative_to(base) for base in bases)
+
+
 def _safe_bool(value: object, default: bool) -> bool:
     """設定値の bool を安全に読む（未知の表記は既定値へ戻す）。"""
     if isinstance(value, bool):
@@ -1060,24 +1072,33 @@ def load_config(
     provenance_actor_key: str | None = None
     provenance_delegate_skill: str | None = None
 
-    for layer, layer_base in (
-        (g.get("provenance") or {}, global_path.parent),
-        (project_cfg.get("provenance") or {}, project_dir or Path.cwd()),
+    # project の .docsweep.yaml は clone した他人のものでありうる。project の層では
+    # 有効にすること・manager: docsweep にすることはできず（無効化と manager: repo への委譲だけ）、
+    # 台帳は project か global config のフォルダの中の .csv だけを指せる。
+    for layer, layer_base, from_global in (
+        (g.get("provenance") or {}, global_path.parent, True),
+        (project_cfg.get("provenance") or {}, project_dir or Path.cwd(), False),
     ):
         if not isinstance(layer, dict):
             continue
         if "enabled" in layer:
-            provenance_enabled = _safe_bool(layer.get("enabled"), provenance_enabled)
+            enabled_value = _safe_bool(layer.get("enabled"), provenance_enabled)
+            if from_global or not enabled_value:
+                provenance_enabled = enabled_value
         if layer.get("manager"):
             candidate = str(layer["manager"]).strip().lower()
-            if candidate in PROVENANCE_MANAGERS:
+            if candidate in PROVENANCE_MANAGERS and (from_global or candidate != "docsweep"):
                 provenance_manager = candidate
         if layer.get("ledger"):
             candidate_path = Path(os.path.expanduser(str(layer["ledger"])))
-            provenance_ledger = (
+            ledger_path = (
                 candidate_path if candidate_path.is_absolute()
                 else (Path(layer_base) / candidate_path).resolve()
             )
+            if from_global or _project_ledger_allowed(
+                ledger_path, Path(layer_base), global_path.parent
+            ):
+                provenance_ledger = ledger_path
         if "project_id" in layer:
             provenance_project_id = str(layer.get("project_id") or "").strip() or None
         if "actor_key" in layer:

@@ -5,6 +5,18 @@
 
 ## [Unreleased]
 
+### Security
+
+- Windows の `notify` が、通知に出す文書のタイトルを PowerShell のスクリプトへ埋め込まず、環境変数で渡すようにした。
+- `undo` が、移動ログの行のうち、そのスキャンルート（か作業 queue の実体）の中の文書を指さない行を戻さないようにした。戻さなかった行は `failed` に出る。
+- プロジェクトの `.docsweep.yaml` から決まる archive 先を、そのプロジェクトか作業 queue の中に限った。
+- PyPI への公開を `v*` タグからだけにし、公開の前にタグ・`pyproject.toml` の版・CHANGELOG の節がそろっているかを確かめるようにした。
+
+### Changed
+
+- プロジェクトの `.docsweep.yaml` の `archive_dir` に、絶対パスやプロジェクトの外を指す値を書くと、その文書は移さず失敗にする。プロジェクトの外へ移したいときは `~/.docsweep/config.yaml` の `archive_dir` に書く。
+- provenance は `~/.docsweep/config.yaml` でだけ有効にできる。プロジェクトの `.docsweep.yaml` では、無効にすること・`manager: repo` への委譲・台帳の場所の変更（そのプロジェクトか `~/.docsweep` の中の `.csv` だけ）ができる。
+
 ## [0.9.1] - 2026-11-28
 
 ### Fixed
