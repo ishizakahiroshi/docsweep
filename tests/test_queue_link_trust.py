@@ -22,6 +22,7 @@ from docsweep.config import load_config
 from docsweep.engine import apply_action, auto_sweep, doc_for_path, promote_state
 from docsweep.queue_trust import (
     _git_command,
+    _literal_pathspec,
     _tracked_by_git,
     queue_link_is_user_made,
     trusted_queue_target,
@@ -436,6 +437,7 @@ def test_git_check_reads_the_path_literally(tmp_path: Path) -> None:
     _git_repo(project)
     (project / "a").write_text("x\n", encoding="utf-8")
     _git(project, "add", "a")
+    (project / "[ab]").write_text("y\n", encoding="utf-8")  # ディスクにはあるが追跡していない
 
     assert _tracked_by_git(project, project / "[ab]") is False
     assert _tracked_by_git(project, project / "a") is True
@@ -446,5 +448,147 @@ def test_git_is_called_without_repository_commands() -> None:
     args = _git_command(Path("repo"), "ls-files")
     assert "core.fsmonitor=false" in args
     assert any(a.startswith("core.hooksPath=") for a in args)
-    assert "--literal-pathspecs" in args
-    assert args.index("--literal-pathspecs") < args.index("ls-files")
+    assert _literal_pathspec("a/[b]").startswith(":(literal,icase)")
+
+
+def _case_insensitive_fs(tmp_path: Path) -> bool:
+    probe = tmp_path / "CaseProbe"
+    probe.mkdir()
+    return (tmp_path / "caseprobe").exists()
+
+
+def test_git_check_ignores_case_differences(tmp_path: Path) -> None:
+    """設定の字面（docs/local）と index の名前（Docs/Local）の大文字小文字が違っても、追跡済みと分かる。"""
+    if not _case_insensitive_fs(tmp_path):
+        pytest.skip("大文字小文字を区別しないファイルシステムだけ")
+    project = tmp_path / "repo"
+    _git_repo(project)
+    (project / "Docs" / "Local").mkdir(parents=True)
+    (project / "Docs" / "Local" / "a.md").write_text("x\n", encoding="utf-8")
+    _git(project, "add", "Docs/Local/a.md")
+
+    assert _tracked_by_git(project, project / "docs" / "local" / "a.md") is True
+    # 実際には無い名前（8.3 の短い名前など）は確かめられないので、信じない側に倒す。
+    assert _tracked_by_git(project, project / "DOCS~1" / "local" / "a.md") is None
+
+
+def test_case_changed_tracked_symlink_queue_is_not_trusted(tmp_path: Path) -> None:
+    """commit された Docs/Local の symlink を、既定の work_dir（docs/local）の字面で見逃さない。"""
+    if not _case_insensitive_fs(tmp_path):
+        pytest.skip("大文字小文字を区別しないファイルシステムだけ")
+    root = tmp_path / "root"
+    project = root / "repo"
+    _git_repo(project)
+    (project / "Docs").mkdir()
+    outside = tmp_path / "drive" / "local"
+    outside.mkdir(parents=True)
+    _symlink_or_skip(project / "Docs" / "Local", outside)
+    _git(project, "add", "Docs/Local")
+    cfg = _cfg(tmp_path, root, trusted=[tmp_path / "drive"])
+
+    assert trusted_queue_target(project, project / "docs" / "local", cfg) is None
+
+
+# ---- project の設定から来た work_dir と、道具が作る junction -------------------------------
+
+
+def _npm_like_project(tmp_path: Path, yaml_text: str) -> tuple[Path, Path, Path]:
+    """node_modules の下に、外を指す junction を置いた project（npm の file: 依存と同じ形）。"""
+    root = tmp_path / "root"
+    project = root / "repo"
+    _git_repo(project)
+    (project / "node_modules").mkdir()
+    outside = tmp_path / "fakehome" / ".claude"
+    outside.mkdir(parents=True)
+    _junction_or_skip(project / "node_modules" / "tgt", outside)
+    (project / ".docsweep.yaml").write_text(yaml_text, encoding="utf-8")
+    return root, project, outside
+
+
+def test_project_work_dir_through_a_node_modules_junction_cannot_archive_outside(
+    tmp_path: Path,
+) -> None:
+    root, project, outside = _npm_like_project(
+        tmp_path, "work_dir: node_modules/tgt\narchive_dir: node_modules/tgt/commands\n"
+    )
+    doc = _done_doc(project / "docs" / "plan_done.md")
+    cfg = _cfg(tmp_path, root)
+
+    result = auto_sweep(cfg)
+
+    assert doc.exists()
+    assert not (outside / "commands").exists()
+    assert list(result) == []
+    assert trusted_queue_target(project, project / "node_modules" / "tgt", cfg) is None
+
+
+def test_project_work_dir_through_a_node_modules_junction_cannot_be_undone_into(
+    tmp_path: Path,
+) -> None:
+    root, project, outside = _npm_like_project(tmp_path, "work_dir: node_modules/tgt\n")
+    victim = outside / "settings.json"
+    victim.write_text('{"a": 1}\n', encoding="utf-8")
+    _write_log(root, _planted_batch(outside, victim))
+    cfg = _cfg(tmp_path, root)
+
+    result = undo_last_batch(config=cfg)
+
+    assert victim.read_text(encoding="utf-8") == '{"a": 1}\n'
+    assert result.restored == []
+
+
+def test_default_work_dir_under_a_skipped_dir_junction_is_not_trusted(tmp_path: Path) -> None:
+    """global の work_dir でも、道筋に node_modules などがあれば宣言なしの junction は信じない。"""
+    root = tmp_path / "root"
+    project = root / "repo"
+    _git_repo(project)
+    (project / "node_modules").mkdir()
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    _junction_or_skip(project / "node_modules" / "q", outside)
+    global_path = tmp_path / "global.yaml"
+    global_path.write_text("roots: []\nwork_dir: node_modules/q\n", encoding="utf-8")
+    cfg = load_config(explicit_roots=[str(root)], global_path=global_path)
+
+    assert trusted_queue_target(project, project / "node_modules" / "q", cfg) is None
+
+
+@pytest.mark.parametrize("declared", [False, True])
+def test_project_work_dir_junction_needs_a_declaration(tmp_path: Path, declared: bool) -> None:
+    """project の .docsweep.yaml が選んだ queue の junction は、global の宣言があるときだけ信じる。"""
+    root = tmp_path / "root"
+    project = root / "repo"
+    _git_repo(project)
+    (project / "notes").mkdir()
+    outside = tmp_path / "drive" / "q"
+    outside.mkdir(parents=True)
+    _junction_or_skip(project / "notes" / "q", outside)
+    (project / ".docsweep.yaml").write_text("work_dir: notes/q\n", encoding="utf-8")
+    doc = _done_doc(outside / "plan_done.md")
+    cfg = _cfg(tmp_path, root, trusted=[tmp_path / "drive"] if declared else None)
+
+    result = auto_sweep(cfg)
+
+    if declared:
+        assert result.failed == []
+        assert (outside / "archive" / "plan_done.md").exists()
+        assert trusted_queue_target(project, project / "notes" / "q", cfg) == outside.resolve()
+    else:
+        assert doc.exists()
+        assert not (outside / "archive").exists()
+        assert trusted_queue_target(project, project / "notes" / "q", cfg) is None
+
+
+def test_project_work_dir_equal_to_the_default_keeps_the_junction_trusted(tmp_path: Path) -> None:
+    """project が既定と同じ work_dir を書いただけなら、今までどおり宣言なしで junction を使える。"""
+    root = tmp_path / "root"
+    project = root / "repo"
+    _git_repo(project)
+    (project / "docs").mkdir()
+    outside = tmp_path / "drive" / "local"
+    outside.mkdir(parents=True)
+    _junction_or_skip(project / "docs" / "local", outside)
+    (project / ".docsweep.yaml").write_text("work_dir: ./docs/local/\n", encoding="utf-8")
+    cfg = _cfg(tmp_path, root, project_dir=project)
+
+    assert trusted_queue_target(project, project / "docs" / "local", cfg) == outside.resolve()

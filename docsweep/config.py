@@ -261,6 +261,9 @@ class Config:
     # 作業 queue を symlink で外へ出すときに信じる行き先。利用者自身の global config
     # （~/.docsweep/config.yaml）の ``trusted_queue_dirs`` だけから読む（project の値は読まない）。
     trusted_queue_dirs: list[Path] = field(default_factory=list)
+    # 利用者自身が決めた work_dir（global config の値、無ければ既定）。project の .docsweep.yaml の
+    # work_dir は入らない。None なら ``work_dir`` を使う（Config を直接組み立てた呼び出し側）。
+    work_dir_base: str | None = None
     archive_partition_explicit: bool = False
     release_tracking_explicit: bool = False
     work_dir_explicit: bool = False
@@ -514,6 +517,9 @@ def config_for_project(config: Config, project_dir: Path) -> Config:
         archive_partition=archive_partition_for_project(config, project_dir),
         archive_layout=archive_layout_for_project(config, project_dir),
         project_dir=Path(project_dir).resolve(),
+        work_dir_base=(
+            config.work_dir_base if config.work_dir_base is not None else config.work_dir
+        ),
         work_dir_explicit=(config.work_dir_explicit or "work_dir" in project_cfg),
         work_policy_explicit=(config.work_policy_explicit or "work_policy" in project_cfg),
     )
@@ -1172,6 +1178,7 @@ def load_config(
         archive_dir_from_global=("archive_dir" in g and "archive_dir" not in project_cfg),
         types_from_project=bool(project_cfg.get("types")),
         trusted_queue_dirs=_global_trusted_queue_dirs(g.get("trusted_queue_dirs"), global_path.parent),
+        work_dir_base=str(g.get("work_dir") or DEFAULT_WORK_DIR).strip() or DEFAULT_WORK_DIR,
         archive_partition_explicit=("archive_partition" in g or "archive_partition" in project_cfg),
         lang_explicit=bool(g.get("lang") or project_cfg.get("lang")),
         release_tracking_explicit=("release_tracking" in g or "release_tracking" in project_cfg),

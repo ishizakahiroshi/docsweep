@@ -9,9 +9,16 @@ queue（既定 ``docs/local``）を junction / symlink で repo の外へ出す�
   祖先でもない（祖先を指すと home 全体などが範囲に入る）。
 - project から queue までの道筋に symlink があるなら、その実体が利用者自身の
   ``~/.docsweep/config.yaml`` の ``trusted_queue_dirs`` で宣言した場所の中にある。project の
-  ``.docsweep.yaml`` の宣言は読まない。junction は git もコピーも作れないので、宣言は要らない。
+  ``.docsweep.yaml`` の宣言は読まない。
+- 道筋が junction だけなら、宣言なしで信じるのは、queue が利用者の決めた場所（global config の
+  ``work_dir``、無ければ既定の ``docs/local``）で、道筋に ``node_modules`` などの道具の置き場
+  （scan が降りないフォルダ）が無いときだけ。git やコピーは junction を作れないが、npm / pnpm は
+  リポジトリの ``package.json`` から ``node_modules`` の下に外を指す junction を作り、project の
+  ``.docsweep.yaml`` の ``work_dir`` はその junction を queue に指せる。それ以外の junction は
+  symlink と同じく宣言が要る。
 - 最初の symlink が git に追跡されていない（clone で来たものではない）。project が git の作業
-  ツリーの中にあり、git で確かめられないときは信じない。
+  ツリーの中にあり、git で確かめられないときは信じない。git には、ディスク上の実際の名前を
+  大文字小文字を区別しない形で尋ねる（設定の字面と index の名前の大文字小文字が違っても当てる）。
 - symlink も junction も無いのに実体が project の外にあるとき（ほかの種類の再解析点）は信じない。
 """
 
@@ -72,33 +79,80 @@ def _inside_git_work_tree(project_dir: Path) -> bool:
     return False
 
 
+# pathspec の読み方を変える環境変数（git を呼ぶときは外す。pathspec ごとの magic で決める）。
+_PATHSPEC_ENV = (
+    "GIT_LITERAL_PATHSPECS",
+    "GIT_GLOB_PATHSPECS",
+    "GIT_NOGLOB_PATHSPECS",
+    "GIT_ICASE_PATHSPECS",
+)
+
+
 def _git_command(project_dir: Path, *args: str) -> list[str]:
     """リポジトリの設定からコマンドを動かさない形で git を呼ぶ引数。
 
-    pathspec は字面どおりに読ませる（``:(glob)`` などの書き方で判定をずらさせない）。
+    pathspec は :func:`_literal_pathspec` で字面どおりに読ませる（``[ab]`` などで判定をずらさせない）。
     """
     return [
         "git",
         "-c", "core.fsmonitor=false",
         "-c", f"core.hooksPath={os.devnull}",
-        "--literal-pathspecs",
         "-C", str(project_dir),
         *args,
     ]
 
 
+def _literal_pathspec(rel: str) -> str:
+    """字面どおり（glob を効かせず）、大文字小文字を区別せずに当てる pathspec。
+
+    git の ``--literal-pathspecs`` は icase と併用できないので、pathspec ごとの magic で指定する。
+    """
+    return f":(literal,icase){rel}"
+
+
+def _on_disk_rel(project_dir: Path, path: Path) -> str | None:
+    """``path`` の project からの相対パスを、ディスク上の実際の名前で返す。
+
+    各要素を親フォルダの一覧から（大文字小文字を区別せずに）探す。一覧に無い名前（8.3 の短い
+    名前など、別名でしか届かないもの）や、候補が 2 つ以上あるときは None にする。
+    """
+    rel = os.path.relpath(os.fspath(path), os.fspath(project_dir))
+    current = project_dir
+    names: list[str] = []
+    for part in Path(rel).parts:
+        if part in ("", ".", ".."):
+            return None
+        try:
+            with os.scandir(current) as it:
+                entries = [entry.name for entry in it]
+        except OSError:
+            return None
+        if part in entries:
+            name = part
+        else:
+            matches = [e for e in entries if e.casefold() == part.casefold()]
+            if len(matches) != 1:
+                return None
+            name = matches[0]
+        names.append(name)
+        current = current / name
+    return "/".join(names) if names else None
+
+
 def _tracked_by_git(project_dir: Path, path: Path) -> bool | None:
     """``path`` が git に追跡されていれば True、されていなければ False。確かめられなければ None。
 
-    出力がちょうど ``path`` 1 件でないとき（大文字小文字の違い・その下の別のパスなど）は
+    git にはディスク上の実際の名前を、大文字小文字を区別しない pathspec で尋ねる。出力が
+    ちょうど ``path`` 1 件（大文字小文字は問わない）でないとき（その下の別のパスなど）は
     None にする（呼び出し側は信じない側に倒す）。
     """
-    rel = os.path.relpath(os.fspath(path), os.fspath(project_dir)).replace(os.sep, "/")
-    env = dict(os.environ)
-    env["GIT_LITERAL_PATHSPECS"] = "1"
+    rel = _on_disk_rel(project_dir, path)
+    if rel is None:
+        return None
+    env = {k: v for k, v in os.environ.items() if k.upper() not in _PATHSPEC_ENV}
     try:
         result = subprocess.run(
-            _git_command(project_dir, "ls-files", "-z", "--", rel),
+            _git_command(project_dir, "ls-files", "-z", "--", _literal_pathspec(rel)),
             capture_output=True,
             text=False,
             timeout=3,
@@ -111,8 +165,8 @@ def _tracked_by_git(project_dir: Path, path: Path) -> bool | None:
         return None
     if not result.stdout:
         return False
-    entries = [e for e in result.stdout.split(b"\0") if e]
-    if entries == [rel.encode("utf-8", "surrogateescape")]:
+    entries = [e.decode("utf-8", "surrogateescape") for e in result.stdout.split(b"\0") if e]
+    if len(entries) == 1 and entries[0].casefold() == rel.casefold():
         return True
     return None
 
@@ -223,6 +277,49 @@ def trusted_queue_target(
         return None
     if not symlinks and not junction:
         return None  # どの link で外へ出たか分からない
+    if not symlinks and not _junction_trusted_without_declaration(project_dir, queue, config):
+        # 道具（npm など）が作った junction や、project の設定が選んだ queue の junction は、
+        # symlink と同じく利用者の宣言があるときだけ信じる。
+        return real if _declared(real, declared_dirs) else None
     if not queue_link_is_user_made(Path(project_dir), Path(queue), declared_dirs=declared_dirs):
         return None
     return real
+
+
+def _user_work_dir(config: Config | None) -> str:
+    """利用者が決めた queue の場所（global config の ``work_dir``、無ければ既定）。"""
+    from .config import DEFAULT_WORK_DIR
+
+    if config is None:
+        return DEFAULT_WORK_DIR
+    base = getattr(config, "work_dir_base", None)
+    if base is None:
+        base = config.work_dir
+    return str(base or DEFAULT_WORK_DIR)
+
+
+def _junction_trusted_without_declaration(
+    project_dir: Path, queue: Path, config: Config | None
+) -> bool:
+    """junction だけの道筋を、宣言なしで信じてよいか。
+
+    queue が利用者の決めた場所（project の ``.docsweep.yaml`` では動かせない場所）で、道筋に
+    scan が降りない道具の置き場（``node_modules`` など）が無いときだけ True。
+    """
+    from .config import resolve_work_dir
+    from .scan import ALWAYS_SKIP_DIRS
+
+    project_abs = _absolute(project_dir)
+    queue_abs = _absolute(queue)
+    try:
+        expected = resolve_work_dir(project_abs, _user_work_dir(config))
+    except ValueError:
+        return False
+    if os.path.normcase(os.fspath(expected)) != os.path.normcase(os.fspath(queue_abs)):
+        return False
+    try:
+        parts = queue_abs.relative_to(project_abs).parts
+    except ValueError:
+        return False
+    skip = {name.casefold() for name in ALWAYS_SKIP_DIRS}
+    return not any(part.casefold() in skip for part in parts)
