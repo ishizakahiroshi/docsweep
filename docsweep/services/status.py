@@ -27,6 +27,7 @@ from .frontmatter import (
     _read_current,
     _remove_field,
     _replace_or_insert,
+    _without_bom,
     read_frontmatter,
 )
 
@@ -81,6 +82,7 @@ class UpdateStatusResult:
 
 def _current_h1(text: str) -> tuple[str | None, str | None]:
     """(label_token, title) を H1 から抽出。ラベル無 H1 / H1 無は (None, title|None)。"""
+    text, _bom = _without_bom(text)
     m = _H1_RE.search(mask_code_fences(text))
     if not m:
         return None, None
@@ -180,7 +182,10 @@ def update_status(
     new_label_token = target.label(sm.label_lang(old_token) or config.document_lang())
     new_label = f"[{new_label_token}]"
 
-    def _xform(text: str) -> str:
+    def _xform(source: str) -> str:
+        # BOM 付きの文書でも 1 行目の H1 を見つけられるよう、BOM を外して探し、戻すときに付け直す
+        # （検出側の detect_status も BOM を外して読む）。
+        text, bom = _without_bom(source)
         m = _H1_RE.search(mask_code_fences(text))
         if not m:
             # H1 が無い場合、本ヘルパは H1 を新設しない（破壊しない方針）。
@@ -191,7 +196,7 @@ def update_status(
         lm = _H1_LABEL_RE.match(h1)
         title = lm.group(2).strip() if lm else h1
         new_h1 = f"# {new_label} {title}".rstrip()
-        return text[: m.start()] + new_h1 + cr + text[m.end():]
+        return bom + text[: m.start()] + new_h1 + cr + text[m.end():]
 
     # Keep the human-facing H1 and the machine-readable work state in sync.
     # New OKF documents use docsweep_state; legacy documents whose status is a
@@ -385,7 +390,8 @@ def revert_state_rewrite(entry: dict) -> None:
             raise ValueError(t("services_status.label_changed", path=path))
 
         def _xform(source: str) -> str:
-            m = _H1_RE.search(mask_code_fences(source))
+            body, bom = _without_bom(source)
+            m = _H1_RE.search(mask_code_fences(body))
             if not m:
                 raise StatusValidationError(t("services_status.h1_not_found", path=path))
             captured = m.group(1)
@@ -394,7 +400,7 @@ def revert_state_rewrite(entry: dict) -> None:
             lm = _H1_LABEL_RE.match(h1)
             title = lm.group(2).strip() if lm else h1
             new_h1 = f"# [{before}] {title}" if before else f"# {title}"
-            return source[: m.start()] + new_h1.rstrip() + cr + source[m.end():]
+            return bom + body[: m.start()] + new_h1.rstrip() + cr + body[m.end():]
     else:
         if _read_current(text, field_name) != after:
             raise ValueError(

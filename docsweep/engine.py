@@ -1135,6 +1135,9 @@ def relabel_file(path: Path, new_label: str, config: Config) -> bool:
         text = path.open("r", encoding="utf-8", newline="").read()
     except UnicodeDecodeError:
         return False
+    # BOM 付きの文書でも 1 行目の H1 を見つけられるよう、BOM を外して探し、書くときに付け直す。
+    bom = "﻿" if text.startswith("﻿") else ""
+    text = text[len(bom):]
     # マスクは長さを保つので、マスク版で得た start/end を原文 text にそのまま使える。
     m = _H1_RE.search(mask_code_fences(text))
     if not m:
@@ -1147,7 +1150,7 @@ def relabel_file(path: Path, new_label: str, config: Config) -> bool:
     title = lm.group(2).strip() if lm else h1
     new_h1 = f"# {new_label} {title}".rstrip()
     # 元の改行コードを保ったまま H1 行だけ差し替える（OS 依存の CRLF 変換を避ける）。
-    new_text = text[: m.start()] + new_h1 + cr + text[m.end():]
+    new_text = bom + text[: m.start()] + new_h1 + cr + text[m.end():]
     # atomic.py 冒頭の宣言「全ての書き込み API はこのヘルパ経由で MD を更新する」に沿って
     # write_atomic 経由へ寄せる。これによりバックアップ・原子的差し替え（tmp → os.replace）が
     # 効き、Web UI 編集中の md を CLI/MCP 側から書き換える race が壊れにくくなる。

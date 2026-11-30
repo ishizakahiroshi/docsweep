@@ -293,6 +293,7 @@
   "services_frontmatter.invalid_field_name": "Invalid field name: {field!r}",
   "services_frontmatter.block_style_list": "The frontmatter field {field!r} is written as a block-style list (next line: {next_line!r}). docsweep can currently only rewrite the flow style ({field}: [a, b]). Convert it to the flow style by hand and run again.",
   "services_frontmatter.field_not_allowed": "Field name not allowed: {field!r} (allowed: {allowed})",
+  "services_frontmatter.top_level_rewrite_failed": "Did not write the file: after rewriting, the top-level frontmatter field {field!r} would not hold the new value (the frontmatter is indented or has the same key twice). Fix the frontmatter by hand and run again.",
   "services_status.state_not_allowed": "State '{state}' is not allowed for a {file_type} file (allowed: {allowed})",
   "services_status.watching_days_invalid": "watching_days must be an integer of 0 or more",
   "services_status.unknown_state": "Unknown state key: {state}",

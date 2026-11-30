@@ -24,6 +24,8 @@ from datetime import datetime
 from difflib import unified_diff
 from pathlib import Path
 
+import yaml
+
 from .config import Config
 from .detect import detect_status
 from .engine import run_scan
@@ -117,6 +119,21 @@ def _parse_frontmatter_keys(text: str, path: Path) -> set[str] | None:
     return {str(k) for k in data.keys()}
 
 
+def _top_level_status_is(inner: str, status: str) -> bool:
+    """書き換えた frontmatter のトップレベルの ``status`` が ``status`` になっているか。"""
+    try:
+        data = yaml.safe_load(inner)
+        expected = yaml.safe_load(f"status: {status}")
+    except yaml.YAMLError:
+        return False
+    return (
+        isinstance(data, dict)
+        and isinstance(expected, dict)
+        and "status" in data
+        and data["status"] == expected["status"]
+    )
+
+
 def _upgrade_frontmatter(
     text: str,
     *,
@@ -144,15 +161,17 @@ def _upgrade_frontmatter(
     inner = m.group("body") + m.group("body_nl")
     if replace_legacy_status:
         lifecycle_status = bundled_okf_profile().lifecycle_default
-        inner = re.sub(
-            r"^(?P<indent>[ \t]*)status[ \t]*:[^\r\n]*(?P<eol>\r?\n|$)",
-            lambda match: (
-                f"{match.group('indent')}status: {lifecycle_status}{match.group('eol')}"
-            ),
+        # 置き換えるのはトップレベル（字下げ 0）の status 行だけ。入れ子の mapping や
+        # ブロック文字列（``notes: |``）の中の status 行は必ず字下げされるので当たらない。
+        inner, count = re.subn(
+            r"^status[ \t]*:[^\r\n]*(?P<eol>\r?\n|$)",
+            lambda match: f"status: {lifecycle_status}{match.group('eol')}",
             inner,
             count=1,
             flags=re.MULTILINE,
         )
+        if count == 0 or not _top_level_status_is(inner, lifecycle_status):
+            return None
     # 不足キーを正典順で先頭に置き、既存行（due: 等）はそのまま後ろへ温存する。
     prefix = f"{m.group('bom')}---{newline}" + (
         newline.join(missing) + newline if missing else ""

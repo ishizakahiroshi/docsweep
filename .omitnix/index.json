@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "b14cae901c37cc4dfaa78a973dff2057fcd35d34",
+    "commit": "d273a656483ac2fb8d94b89cde65cfcde30ee474",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 421,
-    "analyzed": 277,
+    "discovered": 422,
+    "analyzed": 278,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 135,
@@ -7400,6 +7400,35 @@
         "summary": {
           "state": "value",
           "value": "`fix-conflict --prefer h1` が実際に H1 の値を書き戻すことの回帰テスト。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_frontmatter_rewrite_correctness.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "frontmatter と H1 の書き換えの正しさ（字下げ 0 の行だけを書き換える・BOM・状態ラベルの末尾一致・"
         },
         "authentication": {
           "state": "not_configured"

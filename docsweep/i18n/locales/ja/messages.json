@@ -293,6 +293,7 @@
   "services_frontmatter.invalid_field_name": "不正なフィールド名: {field!r}",
   "services_frontmatter.block_style_list": "frontmatter フィールド {field!r} が block-style list で書かれています （次行: {next_line!r}）。docsweep は現在フロー記法 （{field}: [a, b]）のみ書き換え可能です。 手動で flow 記法へ変換してから再実行してください。",
   "services_frontmatter.field_not_allowed": "許可されていないフィールド名: {field!r}（許可: {allowed}）",
+  "services_frontmatter.top_level_rewrite_failed": "書き込みませんでした。書き換えた後も frontmatter のトップレベルの {field!r} が新しい値になりません（frontmatter 全体が字下げされている、または同じキーが 2 つあります）。frontmatter を手で直してから、もう一度実行してください。",
   "services_status.state_not_allowed": "{file_type} ファイルに状態 '{state}' は許可されていません （許可: {allowed}）",
   "services_status.watching_days_invalid": "watching_days は 0 以上の整数で指定してください",
   "services_status.unknown_state": "未知の state key: {state}",

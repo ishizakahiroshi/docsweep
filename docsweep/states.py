@@ -11,12 +11,35 @@ config の ``states:`` を唯一の正本とし、ここから
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from .i18n import MESSAGES, SUPPORTED_LANGS, current_lang, t, variants
 
 # サポートする検出言語（ラベル辞書のキー）。言語別 JSON のフォルダで決まる。
 LANGS = SUPPORTED_LANGS
+
+# 状態ラベルの末尾一致で受ける前置き（``[v0.1.0 完了]`` の版・``[2026-11 完了]`` の日付・
+# ``[draft 計画]`` の注釈）。否定語を並べて弾くのではなく、受ける形だけを並べる。
+# ``[Not Done]`` ``[Partially done]`` ``[未 完了]`` は前置きがここに無いので状態にしない
+# （完了扱いで自動 archive されるより、要修正として人に見せる方が安全）。
+_SUFFIX_PREFIX_VERSION_RE = re.compile(r"^v?\d[\w.\-+/]*$")
+_SUFFIX_PREFIX_WORDS = frozenset({"draft"})
+
+
+def _suffix_match_allowed(text: str, label: str) -> bool:
+    """``text``（小文字化済み）が ``label`` で終わり、前置きが版・日付・注釈だけか。"""
+    if not text.endswith(label) or len(text) <= len(label):
+        return False
+    if text[-len(label) - 1].isalnum():
+        return False
+    prefix = text[: -len(label)].strip(" \t-_")
+    for token in prefix.split():
+        token = token.rstrip(",:;")
+        if token in _SUFFIX_PREFIX_WORDS or _SUFFIX_PREFIX_VERSION_RE.match(token):
+            continue
+        return False
+    return True
 
 
 @dataclass(frozen=True)
@@ -123,7 +146,7 @@ class StateModel:
                 continue
             if text == label:
                 return code
-            if text.endswith(label) and len(text) > len(label) and not text[-len(label) - 1].isalnum():
+            if _suffix_match_allowed(text, label):
                 return code
         return None
 
@@ -133,7 +156,9 @@ class StateModel:
         1. まず完全一致（既存挙動）
         2. ダメなら末尾一致を試す。`[v0.1.0 完了]` のようなバージョン情報付きラベルや
            `[draft 計画]` のような注釈付きラベルを救うため。誤検出を抑えるため、
-           「末尾に alias があり、その直前が非英数字（空白等）」のときだけ採用する。
+           「末尾に alias があり、その直前が非英数字（空白等）で、前置きが版・日付・
+           ``draft`` だけ」のときだけ採用する。``[Not Done]`` ``[Partially done]``
+           ``[未 完了]`` のような否定・部分完了は前置きが許可外なので None（要修正）になる。
         """
         if not token:
             return None
@@ -145,10 +170,8 @@ class StateModel:
         for alias in sorted(self._by_alias.keys(), key=len, reverse=True):
             if not alias:
                 continue
-            if text.endswith(alias) and len(text) > len(alias):
-                boundary = text[-len(alias) - 1]
-                if not boundary.isalnum():
-                    return self._by_alias[alias]
+            if _suffix_match_allowed(text, alias):
+                return self._by_alias[alias]
         return None
 
     @property
