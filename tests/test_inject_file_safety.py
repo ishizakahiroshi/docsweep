@@ -91,6 +91,83 @@ def test_eject_does_not_copy_a_linked_outside_file_into_the_project(tmp_path, ma
     assert any("AGENTS.md" in w for w in result.warnings)
 
 
+def _git_config(proj: Path) -> tuple[Path, bytes]:
+    git_dir = proj / ".git"
+    git_dir.mkdir()
+    config = git_dir / "config"
+    original = b"[core]\n\trepositoryformatversion = 0\n"
+    config.write_bytes(original)
+    return config, original
+
+
+@pytest.mark.parametrize("name", ["CLAUDE.md", "AGENTS.md"])
+def test_inject_does_not_write_through_a_link_into_the_git_dir(tmp_path, manifest, name):
+    from docsweep.inject import inject
+
+    proj = _project(tmp_path)
+    config, original = _git_config(proj)
+    _symlink(proj / name, Path(".git") / "config")
+
+    result = inject(proj, preset="claude-jp")
+
+    assert (proj / name).is_symlink()
+    assert config.read_bytes() == original
+    assert name not in result.written
+    assert any(name in w for w in result.warnings)
+
+
+def test_eject_does_not_touch_a_link_into_the_git_dir(tmp_path, manifest):
+    from docsweep.inject import eject
+
+    proj = _project(tmp_path)
+    git_dir = proj / ".git"
+    git_dir.mkdir()
+    target = git_dir / "SYNTHETIC.md"
+    original = f"SYNTHETIC\n\n{MARK_START}\nbody\n{MARK_END}\n".encode("utf-8")
+    target.write_bytes(original)
+    _symlink(proj / "CLAUDE.md", Path(".git") / "SYNTHETIC.md")
+
+    result = eject(proj)
+
+    assert target.read_bytes() == original
+    assert "CLAUDE.md" not in result.removed
+    assert any("CLAUDE.md" in w for w in result.warnings)
+
+
+def test_inject_does_not_write_through_a_link_to_a_non_markdown_file(tmp_path, manifest):
+    from docsweep.inject import inject
+
+    proj = _project(tmp_path)
+    settings = proj / "settings.toml"
+    original = b"[tool]\nname = \"synthetic\"\n"
+    settings.write_bytes(original)
+    _symlink(proj / "CLAUDE.md", "settings.toml")
+
+    result = inject(proj, preset="claude-jp")
+
+    assert settings.read_bytes() == original
+    assert "CLAUDE.md" not in result.written
+    assert any("CLAUDE.md" in w for w in result.warnings)
+
+
+def test_inject_still_follows_a_link_to_markdown_in_a_sub_folder(tmp_path, manifest):
+    from docsweep.inject import inject
+
+    proj = _project(tmp_path)
+    shared = proj / "docs" / "ai"
+    shared.mkdir(parents=True)
+    (shared / "RULES.md").write_text("# Rules\n\nhand written\n", encoding="utf-8")
+    _symlink(proj / "CLAUDE.md", Path("docs") / "ai" / "RULES.md")
+
+    result = inject(proj, preset="claude-jp")
+
+    assert (proj / "CLAUDE.md").is_symlink()
+    text = (shared / "RULES.md").read_text(encoding="utf-8")
+    assert text.count(MARK_START) == 1
+    assert "hand written" in text
+    assert "CLAUDE.md" in result.written
+
+
 # ---- CLAUDE.md と AGENTS.md を symlink で共有（U6-B4） ----
 
 
@@ -197,6 +274,59 @@ def test_unpaired_start_line_stops_without_rewriting(tmp_path, manifest, op):
 
     assert (proj / "CLAUDE.md").read_bytes() == original
     assert any("CLAUDE.md" in w for w in result.warnings)
+
+
+_BOM = "﻿".encode("utf-8")
+
+
+def test_inject_is_idempotent_when_the_file_starts_with_a_bom(tmp_path, manifest):
+    from docsweep.inject import inject
+
+    proj = _project(tmp_path)
+    inject(proj, preset="claude-jp")
+    path = proj / "CLAUDE.md"
+    with_bom = _BOM + path.read_bytes()
+    assert with_bom[len(_BOM):].startswith(MARK_START.encode("utf-8"))
+    path.write_bytes(with_bom)
+
+    result = inject(proj, preset="claude-jp")
+
+    assert path.read_bytes() == with_bom
+    assert "CLAUDE.md" in result.skipped
+    assert "CLAUDE.md" not in result.written
+    assert not [w for w in result.warnings if "CLAUDE.md" in w]
+
+
+def test_inject_replaces_an_old_block_at_the_start_of_a_bom_file(tmp_path, manifest):
+    from docsweep.inject import inject
+
+    proj = _project(tmp_path)
+    path = proj / "CLAUDE.md"
+    path.write_bytes(_BOM + (_real_block() + "\n## 自分の節\n\nKEEP-THIS-USER-TEXT\n").encode("utf-8"))
+
+    result = inject(proj, preset="claude-jp")
+
+    data = path.read_bytes()
+    assert data.startswith(_BOM + MARK_START.encode("utf-8"))
+    text = data.decode("utf-8")
+    assert text.count(MARK_START) == 1
+    assert "old body" not in text
+    assert "KEEP-THIS-USER-TEXT" in text
+    assert "CLAUDE.md" in result.written
+
+
+def test_eject_removes_a_block_at_the_start_of_a_bom_file(tmp_path, manifest):
+    from docsweep.inject import eject
+
+    proj = _project(tmp_path)
+    path = proj / "CLAUDE.md"
+    path.write_bytes(_BOM + (_real_block() + "\n# Proj\n\nKEEP-THIS-USER-TEXT\n").encode("utf-8"))
+
+    result = eject(proj)
+
+    assert path.read_bytes() == _BOM + "# Proj\n\nKEEP-THIS-USER-TEXT\n".encode("utf-8")
+    assert "CLAUDE.md" in result.removed
+    assert not [w for w in result.warnings if "CLAUDE.md" in w]
 
 
 # ---- eject が改行を保つ（U6-B7） ----

@@ -798,6 +798,7 @@
   "inject.blocks_merged": "{name}: found several managed blocks and merged them into one.",
   "inject.markers_unpaired": "{name}: the managed block's start and end lines do not pair up, so the file was not changed. Fix those lines by hand and run again.",
   "inject.link_outside_skipped": "{name}: this is a link that points outside the project (or to nothing), so it was neither read nor written. To inject, replace the link with a regular file.",
+  "inject.link_target_skipped": "{name}: this is a link to a file inside the .git folder or to a file that is not Markdown (.md), so it was neither read nor written. To inject, point the link at a Markdown file or replace it with a regular file.",
   "inject.same_file_skipped": "{name}: this is the same file as {target} (a link), so it was handled only as {target}.",
   "inject.yaml_kept": ".docsweep.yaml (already exists; kept)",
   "inject.purge_not_utf8": "Stopped purging .docsweep.yaml because it is not valid UTF-8.",

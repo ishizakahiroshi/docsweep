@@ -30,9 +30,11 @@ def _find_block(text: str) -> tuple[int, int] | None:
 
 
 # 行全体がマーカーの行だけを数える（行末の空白と CR は許す）。本文やコードスパンの中に
-# マーカーの文字列を書いても、ブロックの境界として拾わない。
+# マーカーの文字列を書いても、ブロックの境界として拾わない。ファイルの先頭の BOM は
+# 行の一部とみなさない（BOM 付きで保存し直した 1 行目のマーカーも数える）。境界の位置は
+# マーカー自体の位置（group 1）で取る。
 _MARKER_LINE_RE = re.compile(
-    r"^(" + re.escape(MARK_START) + r"|" + re.escape(MARK_END) + r")[ \t]*(?=\r?$)",
+    r"^(?:\A﻿)?(" + re.escape(MARK_START) + r"|" + re.escape(MARK_END) + r")[ \t]*(?=\r?$)",
     re.MULTILINE,
 )
 
@@ -49,11 +51,11 @@ def _scan_blocks(text: str) -> list[tuple[int, int]] | None:
         if match.group(1) == MARK_START:
             if open_at is not None:
                 return None
-            open_at = match.start()
+            open_at = match.start(1)
         else:
             if open_at is None:
                 return None
-            spans.append((open_at, match.start() + len(MARK_END)))
+            spans.append((open_at, match.start(1) + len(MARK_END)))
             open_at = None
     if open_at is not None:
         return None
@@ -125,13 +127,16 @@ def _strip_managed_blocks(
         result.warnings.append(t("inject.hand_edit_detected", name=path.name))
         if not dry_run:
             _private_backup(path, path.read_bytes())
-    new_text = text
+    # 先頭の BOM はブロックの前の本文とみなさない（BOM の後ろに空行を足さない）。BOM は残す。
+    bom = "﻿" if text.startswith("﻿") else ""
+    new_text = text[len(bom):]
     for span in reversed(spans):
-        before = new_text[:span[0]].rstrip("\r\n")
-        after = new_text[span[1]:].lstrip("\r\n")
+        start, end = span[0] - len(bom), span[1] - len(bom)
+        before = new_text[:start].rstrip("\r\n")
+        after = new_text[end:].lstrip("\r\n")
         new_text = before + (newline * 2 if before and after else "") + after
     new_text = new_text.rstrip("\r\n")
-    new_text = new_text + newline if new_text else ""
+    new_text = bom + new_text + newline if new_text else ""
     if not dry_run:
         write_atomic(path, new_text, encoding="utf-8")
     return True

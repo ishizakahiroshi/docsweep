@@ -474,8 +474,10 @@ def _now() -> str:
 def _project_file(project_dir: Path, name: str, result: Any) -> Path | None:
     """プロジェクトの注入先 ``name`` の、読み書きしてよい実体のパスを返す。
 
-    symlink はプロジェクトの中の通常ファイルを指すときだけ、その実体を返す（link 自体は
-    置き換えない）。外を指す・先が無い link は読まず書かず、警告して None を返す。
+    symlink はプロジェクトの中の Markdown の通常ファイルを指すときだけ、その実体を返す
+    （link 自体は置き換えない）。外を指す・先が無い link は読まず書かず、警告して None を返す。
+    git の管理フォルダ（``.git``）の中や、Markdown でないファイルを指す link も同じく読まず
+    書かない（管理ブロックを足すと git の設定などが壊れる）。
     ``project_dir`` は resolve 済みであること。
     """
     path = project_dir / name
@@ -485,13 +487,17 @@ def _project_file(project_dir: Path, name: str, result: Any) -> Path | None:
         result.warnings.append(t("inject.link_outside_skipped", name=name))
         return None
     try:
-        real.relative_to(project_dir)
+        rel = real.relative_to(project_dir)
     except ValueError:
         result.warnings.append(t("inject.link_outside_skipped", name=name))
         return None
     if path.is_symlink():
         if not real.is_file():
             result.warnings.append(t("inject.link_outside_skipped", name=name))
+            return None
+        in_git_dir = any(part.casefold() == ".git" for part in rel.parts)
+        if in_git_dir or real.suffix.casefold() != ".md":
+            result.warnings.append(t("inject.link_target_skipped", name=name))
             return None
         return real
     return path

@@ -18,7 +18,7 @@
 - プロジェクトの `.docsweep.yaml` の `release_tracking.tag_pattern` は、プリセット名（`semver` / `semver_no_v` / `semver_optional_v`）だけを受けるようにした。独自の正規表現は `~/.docsweep/config.yaml` でだけ書ける。
 - Web UI の状態を変える要求（POST など）を、Cookie の token だけでは通さないようにした。ヘッダ `X-Docsweep-Token` か form / query の token が要る。看板の画面は今までどおり動く。
 - Web UI の状態を変える要求が、別の origin のページ（同じ 127.0.0.1 の別ポートを含む）から来たと分かるときは 403 にした。
-- `inject` / `eject` が、プロジェクトの外を指す（または先の無い）symlink の `CLAUDE.md` / `AGENTS.md` を読み書きしないようにした。警告を出して飛ばす。
+- `inject` / `eject` が、プロジェクトの外を指す（または先の無い）symlink の `CLAUDE.md` / `AGENTS.md` を読み書きしないようにした。プロジェクトの中でも、`.git` フォルダの中や Markdown（`.md`）でないファイルを指す symlink は読み書きしない。警告を出して飛ばす。
 - 配布する pre-commit hook（`templates/.githooks/docsweep-check.py`）が、作業ツリーではなく commit される中身（index）を検査するようにした。改名・複製した文書も対象にする。中身を読めないときは止める。
 - hook が `work_dir` / `work_policy` / `secret_policy` を docsweep 本体と同じ順（プロジェクトの `.docsweep.yaml` → `~/.docsweep/config.yaml` → 既定）で解き、分からない `work_policy` を private として扱うようにした。PyYAML の無い環境で、行末コメントや字下げした入れ子の行を値に読んでいたのも直した。
 - `closeout-check` と `linkcheck` が、plan の「変更予定ファイル」に書かれた UNC パス（`\\host\share\...`）やデバイスパス（`\\?\...`）の存在を確かめず、`git log` にも渡さないようにした。Windows では存在の確認だけで相手のホストへ繋ぎ、利用者の資格情報で認証しようとしていた。`closeout-check` はプロジェクトの外のパスの存在も確かめず、`exists` を `null`（未確認）で返す。
@@ -38,7 +38,7 @@
 - 状態の書き換え（Web・MCP の `update_status`・`promote` / `discard`・ラベル変更・`undo`）が、BOM 付きで frontmatter の無い文書の 1 行目の H1 を見つけられず、失敗するか 2 つ目の H1 を書き換えていたのを直した。
 - `[Not Done]` `[Partially done]` `[未 完了]` のような否定・部分完了のラベルを「完了」と読み、`sweep` で archive へ移していたのを直した。
 - `inject` が、`AGENTS.md` を `CLAUDE.md` への symlink にしている（または逆の）とき、link を通常のファイルに置き換えて 2 つのファイルを分かれさせていたのを直した。link はそのままにし、実体へ 1 回だけ書く。
-- 管理ブロックの開始・終了は、行全体がマーカーの行だけを数えるようにした。本文にマーカーの文字列を書くと、`inject` / `eject` がそこから本物のブロックの終わりまでの本文を消していた。開始と終了の行が対にならないときは、書き換えずに警告する。
+- 管理ブロックの開始・終了は、行全体がマーカーの行だけを数えるようにした。本文にマーカーの文字列を書くと、`inject` / `eject` がそこから本物のブロックの終わりまでの本文を消していた。開始と終了の行が対にならないときは、書き換えずに警告する。ファイルの先頭に BOM があっても、1 行目のマーカーを数える。
 - `eject` が CRLF の `CLAUDE.md` / `AGENTS.md` を LF に書き換えていたのを直した。
 - `install-hooks.sh` / `install-hooks.ps1` が、linked worktree では git が読まない場所に hook を置き、「配置しました」と出していたのを直した（`git rev-parse --git-path hooks` へ置く）。`core.hooksPath` を設定済みのリポジトリでは置かずに止まり、そのフォルダの hook から呼ぶ方法を出す。
 - hook の `related` のファイル名探索が、親と祖父のフォルダ全体（repo の外を含む）を探し、存在しない参照を見逃していたのを直した。参照元のフォルダと、repo の root までの祖先の直下と `archive/` に限り、名前に glob の文字があってもその名前そのものを探す。

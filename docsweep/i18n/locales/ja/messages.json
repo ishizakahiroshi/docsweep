@@ -798,6 +798,7 @@
   "inject.blocks_merged": "{name}: 管理ブロックが複数あります。1 つに統合しました。",
   "inject.markers_unpaired": "{name}: 管理ブロックの開始と終了の行が対になっていないため、書き換えませんでした。開始・終了の行を手で直してから、もう一度実行してください。",
   "inject.link_outside_skipped": "{name}: プロジェクトの外を指すリンク（または先が無いリンク）なので、読みも書きもしませんでした。注入するときは、リンクをやめて通常のファイルを置いてください。",
+  "inject.link_target_skipped": "{name}: .git フォルダの中のファイルか、Markdown（.md）でないファイルを指すリンクなので、読みも書きもしませんでした。注入するときは、リンクの先を Markdown のファイルにするか、リンクをやめて通常のファイルを置いてください。",
   "inject.same_file_skipped": "{name}: {target} と同じファイル（リンク）なので、{target} の分だけ扱いました。",
   "inject.yaml_kept": ".docsweep.yaml (既存・温存)",
   "inject.purge_not_utf8": "UTF-8 decode failure のため .docsweep.yaml の purge を中止しました。",
