@@ -789,3 +789,65 @@ def test_start_without_planned_files_section_has_no_warning(tmp_path: Path):
     )
 
     assert result["warnings"] == []
+
+
+_SECOND_TABLE = (
+    "\n"
+    "### 決定事項\n"
+    "\n"
+    "| C | 種別 | 内容 |\n"
+    "|---|---|---|\n"
+    "| C2 | 現行仕様 | 同じ節の別の表 |"
+)
+
+
+def test_start_leaves_a_second_table_in_the_context_section_alone(tmp_path: Path):
+    from docsweep.provenance import ProvenanceError
+
+    project, config = _config(tmp_path)
+    doc = new_doc("plan", "second-table", project_dir=project, config=config, offset_days={})
+    initialize_document(doc.path, project_dir=project, config=config, metadata=_metadata())
+    body = doc.path.read_text(encoding="utf-8").replace(
+        "| C1 | planned | <TODO> | — |",
+        "| C1 | planned | 実装 | — |\n" + _SECOND_TABLE,
+    )
+    doc.path.write_text(body, encoding="utf-8")
+
+    start_execution(
+        doc.path, project_dir=project, config=config, contexts=["C1"],
+        role="implementation", metadata=_metadata(),
+    )
+    after = doc.path.read_text(encoding="utf-8")
+    assert _SECOND_TABLE in after
+
+    # 2 つ目の表にしか無い C は、context として見つからない（その表に ID を書かない）。
+    with pytest.raises(ProvenanceError):
+        start_execution(
+            doc.path, project_dir=project, config=config, contexts=["C2"],
+            role="implementation", metadata=_metadata(),
+        )
+    assert _SECOND_TABLE in doc.path.read_text(encoding="utf-8")
+
+
+def test_start_keeps_escaped_pipes_inside_table_cells(tmp_path: Path):
+    project, config = _config(tmp_path)
+    doc = new_doc("plan", "escaped-pipe", project_dir=project, config=config, offset_days={})
+    initialize_document(doc.path, project_dir=project, config=config, metadata=_metadata())
+    escaped_row = "| C1 | planned | `a \\| b` を直す | — |"
+    body = doc.path.read_text(encoding="utf-8").replace(
+        "| C1 | planned | <TODO> | — |",
+        escaped_row + "\n| C2 | planned | 実装 | — |",
+    )
+    doc.path.write_text(body, encoding="utf-8")
+
+    started = start_execution(
+        doc.path, project_dir=project, config=config, contexts=["C2"],
+        role="implementation", metadata=_metadata(),
+    )
+
+    after = doc.path.read_text(encoding="utf-8")
+    c1 = next(line for line in after.splitlines() if line.startswith("| C1 "))
+    assert "`a \\| b` を直す" in c1
+    # 列は C / 種別 / 内容 / 備考 / AI実行 / 実行モデル の 6 つのまま（エスケープで増えない）。
+    assert c1 == "| C1 | planned | `a \\| b` を直す | — |  |  |"
+    assert _context_execution_refs(after) == {started["execution_id"]}

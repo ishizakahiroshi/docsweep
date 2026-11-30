@@ -790,6 +790,7 @@
   "demo.file_counts": "  md {count} 本 / .docsweep.yaml 1 本",
   "demo.try_commands": "そのまま試すコマンド（--root を付ける限り、ほかのプロジェクトには触りません）:",
   "demo.cleanup": "使い終わったらフォルダごと消してかまいません（グローバル設定には登録していません）。",
+  "demo.dir_not_empty": "{root} は空ではないため、demo を作りませんでした（既存のファイルには触りません）。--dir には無いフォルダか空のフォルダを指定するか、--dir を省いて一時フォルダに作ってください。",
   "inject.write_not_utf8": "{name}: UTF-8として読み取れないため書き込みを中止しました ({reason})",
   "inject.strip_not_utf8": "{name}: UTF-8として読み取れないため除去を中止しました ({reason})",
   "inject.block_hand_edited": "{name}: 管理ブロックが手編集されています。private backup を作成しました。",

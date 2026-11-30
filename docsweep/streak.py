@@ -25,6 +25,9 @@ STREAK_FILE = GLOBAL_CONFIG_PATH.parent / "streak.json"
 STREAK_SCHEMA_VERSION = 1
 # 保持する日数。streak の計算に必要な範囲だけ残し、無限に伸ばさない。
 _KEEP_DAYS = 400
+# 移送ログで「archive へ移した」を表す op（sweep / archive_done = archive、
+# 様子見からの昇格 = promote、廃止 = discard）。
+_ARCHIVE_OPS = frozenset({"archive", "promote", "discard"})
 
 
 def metrics_enabled(config: Config | None = None) -> bool:
@@ -114,10 +117,9 @@ def archived_this_week(config: Config, *, today: date | None = None) -> int:
                 continue
             if not isinstance(entry, dict):
                 continue
-            # queue 内の移動と参照の書き換えは archive ではない（status を持たないので下で数えてしまう）。
-            if entry.get("op") in ("move", "ref_rewrite", "ref_restore"):
-                continue
-            if entry.get("status") not in (None, "ok", "moved"):
+            # archive へ移した行だけを数える。status は移した文書の状態（done など）なので
+            # 条件にしない。queue 内の移動・参照や状態の書き換え・undo の行は数えない。
+            if entry.get("op") not in _ARCHIVE_OPS:
                 continue
             ts = entry.get("ts")
             if not isinstance(ts, str):

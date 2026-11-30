@@ -334,4 +334,5 @@ def test_ref_rewrites_are_not_counted_as_archives_this_week(tmp_path: Path) -> N
 
     log = (tmp_path / ".docsweep" / "moves.jsonl").read_text(encoding="utf-8").splitlines()
     assert [json.loads(line)["op"] for line in log] == ["archive", "ref_rewrite"]
-    assert archived_this_week(cfg, today=date.today()) == before
+    # archive の 1 件だけを数え、参照の書き換えは数えない。
+    assert archived_this_week(cfg, today=date.today()) == before + 1

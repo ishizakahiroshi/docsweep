@@ -44,6 +44,12 @@
 - hook の `related` のファイル名探索が、親と祖父のフォルダ全体（repo の外を含む）を探し、存在しない参照を見逃していたのを直した。参照元のフォルダと、repo の root までの祖先の直下と `archive/` に限り、名前に glob の文字があってもその名前そのものを探す。
 - Web UI の Scan roots の追加・削除が、`docsweep init` の書く `roots:`（字下げの無いリスト）で 500 になり、末尾に改行の無い `config.yaml` では外した root を残したまま「保存した」と返していたのを直した。書く前に読み直し、`roots` が画面の一覧と一致しないときは保存せずに警告を返す。
 - 作業 queue を junction / symlink で外へ出したプロジェクトの文書に、Web UI と MCP から期日・snooze・pin などを書くとき、看板が読むのとは別の場所（スキャンルート）の `state.json` に書いていたのを直した。scan と同じく、queue を宣言したリポジトリの `state.json` に書く。
+- `closeout-check` が、日本語などを含むパス（git が既定で引用する）の未コミット変更を見落とし、「変更予定ファイル」に変更が残っていても `ready` を返すことがあったのを直した。
+- capture の保存（MCP の `capture_save`・Web の `/api/capture/save`・`capture --save-all`）が途中のファイルで書けなくなったとき、書けた分があっても何も保存していないように返していたのを直した。書けた分を `saved` で返す（Web は 500 のまま、本文に `saved` と `count` を付ける）。
+- `provenance start` が `context配分` の節の 2 つ目の表（`### 決定事項` の表など）まで書き換え、その表を壊していたのを直した。最初の表の終わりで止める。セルの中の `\|` を区切りとして読み、書き戻すときに列をずらしていたのも直した。
+- `docsweep demo --dir` に中身のあるフォルダを渡すと、既存の `.docsweep.yaml` と同名の文書を上書きしていたのを直した。空でないフォルダには作らず、終了コード 2 で止める。
+- 看板の「今週 archive した件数」が、archive を数えず `undo` などの行を数えていたのを直した。archive・promote・discard で archive へ移した件数を数える。
+- `docsweep ics` の終日予定の `DTEND` が `DTSTART` と同じ日になっていたのを、翌日にした（RFC 5545）。
 
 ### Changed
 

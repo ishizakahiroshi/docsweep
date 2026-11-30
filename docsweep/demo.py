@@ -55,6 +55,16 @@ _SEEDS: tuple[_Seed, ...] = (
 # ``demo.completion_item`` / ``demo.verification_item``、設定のコメントは ``demo.config_comment``。
 
 
+class DemoTargetNotEmptyError(ValueError):
+    """``--dir`` に中身のあるフォルダが指定されたとき（既存のファイルには触らない）。"""
+
+
+def _write_new(path: Path, text: str) -> None:
+    """新しいファイルとしてだけ書く。既にあれば FileExistsError（上書きしない）。"""
+    with path.open("x", encoding="utf-8") as fh:
+        fh.write(text)
+
+
 @dataclass
 class DemoResult:
     root: Path
@@ -125,6 +135,9 @@ def build_demo(
         target: 生成先。``None`` なら一時ディレクトリに新規作成する。
         today: due 計算の基準日（テスト用）。
         lang: 文書の言語（対応言語のコード）。省く・対応外なら表示言語。
+
+    Raises:
+        DemoTargetNotEmptyError: ``target`` が既にあって空でないとき（既存には触らない）。
     """
     today = today or date.today()
     lang = normalize_lang(lang) or current_lang()
@@ -135,13 +148,15 @@ def build_demo(
     else:
         target = Path(target)
         created_dir = not target.exists()
+        if not created_dir and (not target.is_dir() or any(target.iterdir())):
+            raise DemoTargetNotEmptyError(t("demo.dir_not_empty", root=target))
         target.mkdir(parents=True, exist_ok=True)
 
     work = target / "docs" / "local"
     work.mkdir(parents=True, exist_ok=True)
-    (target / ".docsweep.yaml").write_text(
+    _write_new(
+        target / ".docsweep.yaml",
         f"{t('demo.config_comment', lang=lang)}\nwork_dir: docs/local\nwork_policy: private\nlang: {lang}\n",
-        encoding="utf-8",
     )
 
     states = StateModel()
@@ -161,7 +176,7 @@ def build_demo(
             + _body(doc_type, seed.text("summary", lang), lang)
         )
         p = work / seed.name
-        p.write_text(text, encoding="utf-8")
+        _write_new(p, text)
         written.append(p)
 
     return DemoResult(root=target, files=written, created_dir=created_dir)

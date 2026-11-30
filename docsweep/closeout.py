@@ -860,7 +860,9 @@ def _git_dirty(project_root: Path) -> tuple[list[str], str | None]:
         return [], t("closeout.git_dir_missing")
     try:
         result = subprocess.run(
-            ["git", "-C", str(project_root), "status", "--porcelain=v1", "--untracked-files=all"],
+            # -z: パスを引用・八進エスケープせずに NUL で区切る（core.quotePath が既定の
+            # true でも、日本語のパスを変更予定ファイルとそのまま突き合わせられる）。
+            ["git", "-C", str(project_root), "status", "--porcelain=v1", "-z", "--untracked-files=all"],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -873,14 +875,21 @@ def _git_dirty(project_root: Path) -> tuple[list[str], str | None]:
     if result.returncode != 0:
         return [], (result.stderr or t("closeout.git_status_exit_nonzero")).strip()
     paths: list[str] = []
-    for line in result.stdout.splitlines():
-        if len(line) < 4:
+    entries = result.stdout.split("\0")
+    index = 0
+    while index < len(entries):
+        entry = entries[index]
+        index += 1
+        if len(entry) < 4:
             continue
-        raw = line[3:].strip().strip('"')
-        if " -> " in raw:
-            paths.extend(part.strip().strip('"') for part in raw.split(" -> "))
-        elif raw:
-            paths.append(raw)
+        status, path = entry[:2], entry[3:]
+        if path:
+            paths.append(path)
+        # 改名・複製（R / C）は、次の要素が元のパス。
+        if "R" in status or "C" in status:
+            if index < len(entries) and entries[index]:
+                paths.append(entries[index])
+            index += 1
     return paths, None
 
 

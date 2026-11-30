@@ -790,6 +790,7 @@
   "demo.file_counts": "  {count} md files / 1 .docsweep.yaml",
   "demo.try_commands": "Commands to try (as long as you pass --root, no other project is touched):",
   "demo.cleanup": "Delete the whole folder when you are done (it is not registered in the global config).",
+  "demo.dir_not_empty": "{root} is not empty, so no demo was created (existing files are not touched). Pass a folder that does not exist or is empty to --dir, or omit --dir to use a temporary folder.",
   "inject.write_not_utf8": "{name}: not valid UTF-8, so nothing was written ({reason})",
   "inject.strip_not_utf8": "{name}: not valid UTF-8, so nothing was removed ({reason})",
   "inject.block_hand_edited": "{name}: the managed block was edited by hand. A private backup was created.",

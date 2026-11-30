@@ -303,6 +303,7 @@ def build_server(config: Config):
         from pathlib import Path as _P
         from .capture import save_drafts
         from .capture.models import Draft as _Draft
+        from .capture.service import CaptureWriteError
         from .work_queue import resolve_work_target
 
         # dict -> Draft へ復元
@@ -333,6 +334,10 @@ def build_server(config: Config):
                 project_dir=project_root,
                 allow_sensitive=allow_sensitive,
             )
+        except CaptureWriteError as e:
+            # 途中で失敗しても、書けた分は保存済みとして返す（再実行で二重にしない）。
+            partial = [str(p) for p in e.partial]
+            return {"error": str(e), "saved": partial, "count": len(partial)}
         except (OSError, ValueError) as e:
             # MCP は例外を JSON-RPC error に変換する。tool 契約に沿った error dict を返す。
             return {"error": str(e), "saved": [], "count": 0}

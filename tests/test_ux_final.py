@@ -45,6 +45,23 @@ def test_history_and_ics(tmp_path: Path):
     assert "BEGIN:VCALENDAR" in ics
 
 
+def test_ics_all_day_event_ends_on_the_next_day(tmp_path: Path):
+    """RFC 5545: 終日予定の DTEND は DTSTART より後（その日を含まない翌日）。"""
+    root = tmp_path / "dev"
+    proj = root / "p"
+    proj.mkdir(parents=True)
+    (proj / "plan_due.md").write_text(
+        "---\ntype: plan\ndue: 2026-12-31\n---\n\n# [計画] x\n\n## 概要\n\na\n",
+        encoding="utf-8",
+    )
+    cfg = load_config(explicit_roots=[str(root)], global_path=tmp_path / "nog.yaml")
+
+    ics = build_ics(cfg)
+
+    assert "DTSTART;VALUE=DATE:20261231\r\n" in ics
+    assert "DTEND;VALUE=DATE:20270101\r\n" in ics
+
+
 def test_cookbook_and_memory_cli():
     assert "morning" in render_cookbook()
     assert main(["cookbook", "morning"]) == 0

@@ -577,6 +577,22 @@ def _execution_model_cell(role: str, metadata: AIMetadata) -> str:
 _UNKNOWN_EXECUTION_MODEL = _execution_model_cell("unknown", AIMetadata())
 
 
+_UNESCAPED_PIPE = re.compile(r"(?<!\\)\|")
+
+
+def _table_cells(line: str) -> list[str]:
+    """Markdown の表の 1 行をセルに分ける。GFM のエスケープ ``\\|`` はセルの中の文字として残す。
+
+    書き戻すときはセルの文字列をそのまま使うので、エスケープは外れない。
+    """
+    body = line.strip()
+    if body.startswith("|"):
+        body = body[1:]
+    if body.endswith("|") and not body.endswith("\\|"):
+        body = body[:-1]
+    return [part.strip() for part in _UNESCAPED_PIPE.split(body)]
+
+
 def _append_context_execution(
     text: str,
     contexts: list[str],
@@ -605,16 +621,15 @@ def _append_context_execution(
     if header is None or header + 1 >= end:
         return text
 
-    def cells(line: str) -> list[str]:
-        return [part.strip() for part in line.strip().strip("|").split("|")]
-
     table_rows: dict[int, list[str]] = {
-        header: cells(lines[header]),
-        header + 1: cells(lines[header + 1]),
+        header: _table_cells(lines[header]),
+        header + 1: _table_cells(lines[header + 1]),
     }
     for index in range(header + 2, end):
-        if lines[index].lstrip().startswith("|"):
-            table_rows[index] = cells(lines[index])
+        # 同じ節に別の表（決定事項の表など）が続くことがあるので、最初の表の終わりで止める。
+        if not lines[index].lstrip().startswith("|"):
+            break
+        table_rows[index] = _table_cells(lines[index])
 
     header_cells = table_rows[header]
     original_width = len(header_cells)
@@ -717,7 +732,7 @@ def _context_execution_refs(text: str) -> set[str]:
     )
     if header is None:
         return set()
-    header_cells = [part.strip() for part in lines[header].strip().strip("|").split("|")]
+    header_cells = _table_cells(lines[header])
     ai_col = next(
         (i for i, value in enumerate(header_cells) if value in _AI_EXECUTION_COLUMNS), None
     )
@@ -725,9 +740,10 @@ def _context_execution_refs(text: str) -> set[str]:
         return set()
     refs: set[str] = set()
     for line in lines[header + 2:end]:
+        # 書き込み側（_append_context_execution）と同じく、表の終わりで止める。
         if not line.lstrip().startswith("|"):
-            continue
-        cells = [part.strip() for part in line.strip().strip("|").split("|")]
+            break
+        cells = _table_cells(line)
         if len(cells) <= ai_col:
             continue
         refs.update(part.strip() for part in cells[ai_col].split(";") if part.strip())
@@ -754,7 +770,7 @@ def _nonstandard_context_statuses(text: str) -> list[tuple[str, str]]:
     header = next((i for i in range(section + 1, end) if lines[i].lstrip().startswith("|")), None)
     if header is None:
         return []
-    header_cells = [part.strip() for part in lines[header].strip().strip("|").split("|")]
+    header_cells = _table_cells(lines[header])
     status_col = next(
         (i for i, value in enumerate(header_cells) if value in _STATUS_COLUMNS), None
     )
@@ -765,7 +781,7 @@ def _nonstandard_context_statuses(text: str) -> list[tuple[str, str]]:
         # 同じ節に別の表（決定事項の表など）が続くことがあるので、最初の表の終わりで止める。
         if not line.lstrip().startswith("|"):
             break
-        cells = [part.strip() for part in line.strip().strip("|").split("|")]
+        cells = _table_cells(line)
         if len(cells) <= status_col:
             continue
         value = cells[status_col]

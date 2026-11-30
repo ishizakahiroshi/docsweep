@@ -25,6 +25,19 @@ class CaptureScopeError(PermissionError):
     """
 
 
+class CaptureWriteError(OSError):
+    """書き込みの途中で失敗したとき発生。``partial`` は失敗の前に書けたファイル。
+
+    呼び出し側（MCP / Web / CLI）は ``partial`` を保存済みとして返す。返さないと、
+    利用者や AI は何も保存されていないと読んで同じ draft で再実行し、書けた分が
+    ``_2`` 付きで二重にできる。
+    """
+
+    def __init__(self, message: str, *, partial: list[Path]) -> None:
+        super().__init__(message)
+        self.partial = list(partial)
+
+
 _SAFE_FILENAME_RE = re.compile(r"^[\w\-.]+\.md\Z")
 
 
@@ -165,6 +178,7 @@ def save_drafts(
         CaptureScopeError: ``target_dir`` が ``config.roots`` 配下でない、または
             いずれかの draft の ``suggested_filename`` が不正（パスセパレータ含む /
             ``.md`` 以外 / 空 / 記号混入）のとき。
+        CaptureWriteError: 書き込みの途中で失敗したとき（``partial`` に書けた分）。
     """
     # basename・.md 限定の filename 検証は全 draft を先に走らせて、部分書き込みを避ける。
     safe_names = [_sanitize_filename(d.suggested_filename) for d in drafts]
@@ -210,6 +224,9 @@ def save_drafts(
             if filename == d.suggested_filename:
                 import sys
                 print(f"warn: {path.name}: {warning}", file=sys.stderr)
-        write_atomic(path, d.body, encoding="utf-8")
+        try:
+            write_atomic(path, d.body, encoding="utf-8")
+        except OSError as exc:
+            raise CaptureWriteError(str(exc), partial=written) from exc
         written.append(path)
     return written

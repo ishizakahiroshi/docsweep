@@ -617,6 +617,7 @@ def cmd_promote(args: argparse.Namespace) -> int:
 def cmd_capture(args: argparse.Namespace) -> int:
     """会話履歴から plan / bugfix / pending 草案を抽出 (heuristic / LLM)。"""
     from ...capture import extract_drafts, save_drafts
+    from ...capture.service import CaptureWriteError
     from ...i18n import t
     from ...work_queue import resolve_work_target
 
@@ -677,6 +678,20 @@ def cmd_capture(args: argparse.Namespace) -> int:
                 project_dir=project_root,
                 allow_sensitive=bool(getattr(args, "allow_sensitive", False)),
             )
+        except CaptureWriteError as exc:
+            # 途中で書けなくなっても、書けた分は保存済みとして出す（再実行で二重にしない）。
+            print(str(exc), file=sys.stderr)
+            if getattr(args, "json", False):
+                print(json.dumps({
+                    "drafts": [d.to_dict() for d in drafts],
+                    "saved": [str(p) for p in exc.partial],
+                    "error": str(exc),
+                }, ensure_ascii=False, indent=2))
+            else:
+                print(t("cli_write.capture_saved", count=len(exc.partial)))
+                for p in exc.partial:
+                    print(f"  {p}")
+            return 2
         except PermissionError as exc:
             print(str(exc), file=sys.stderr)
             return 2

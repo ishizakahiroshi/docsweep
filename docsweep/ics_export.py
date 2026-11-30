@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 from pathlib import Path
 
@@ -44,12 +44,14 @@ def build_ics(config: Config) -> str:
         summary = _ics_escape(f"{r.state_label or ''} {display_title}".strip())
         desc = _ics_escape(r.path)
         day = d.strftime("%Y%m%d")
+        # 終日予定の DTEND は翌日（RFC 5545 3.6.1: DTEND は DTSTART より後で、その日を含まない）。
+        next_day = (d + timedelta(days=1)).strftime("%Y%m%d")
         lines.extend([
             "BEGIN:VEVENT",
             f"UID:{uid}",
             f"DTSTAMP:{now}",
             f"DTSTART;VALUE=DATE:{day}",
-            f"DTEND;VALUE=DATE:{day}",
+            f"DTEND;VALUE=DATE:{next_day}",
             f"SUMMARY:{summary}",
             f"DESCRIPTION:{desc}",
             "END:VEVENT",

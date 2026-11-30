@@ -360,6 +360,35 @@ def test_capture_save_normalizes_oserror(tmp_path: Path, monkeypatch):
     assert result == {"error": "disk full", "saved": [], "count": 0}
 
 
+def test_capture_save_returns_files_written_before_a_write_failure(tmp_path: Path, monkeypatch):
+    """途中で書けなくなっても、書けた分を saved で返す（AI が再実行して二重にしない）。"""
+    import docsweep.capture.service as service
+
+    root, _ = _setup(tmp_path)
+    server = build_server(_cfg(root))
+    real = service.write_atomic
+    calls = {"n": 0}
+
+    def flaky(path, text, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise OSError("synthetic write failure")
+        return real(path, text, **kwargs)
+
+    monkeypatch.setattr(service, "write_atomic", flaky)
+    drafts = [
+        {"id": f"d{i}", "kind": "plan", "title": f"t{i}", "body": f"# [計画] t{i}\n",
+         "suggested_filename": f"plan_t{i}.md"}
+        for i in (1, 2, 3)
+    ]
+    result = _tools(server)["capture_save"](drafts, project="proj")
+
+    assert result["error"] == "synthetic write failure"
+    assert result["count"] == 1
+    assert [Path(p).name for p in result["saved"]] == ["plan_t1.md"]
+    assert Path(result["saved"][0]).is_file()
+
+
 def test_archive_done_explicit_paths(tmp_path: Path):
     root, proj = _setup(tmp_path)
     f = _write(proj / "docs" / "plan_done.md", "# [完了] x\n\n## 概要\n\na\n")

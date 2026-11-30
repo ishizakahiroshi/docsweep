@@ -255,6 +255,52 @@ def test_closeout_preserves_crlf_japanese_and_reports_dirty_overlap(tmp_path: Pa
     assert changed.as_posix().endswith("docs/changed.py")
 
 
+def _git(project: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(project), "-c", "core.quotePath=true", *args],
+        check=True, capture_output=True,
+    )
+
+
+def test_closeout_reports_dirty_planned_file_with_non_ascii_name(tmp_path: Path):
+    """git の既定（core.quotePath=true）で引用されるパスも、変更予定ファイルと突き合わせる。"""
+    project = tmp_path / "repo"
+    parent = project / "docs" / "local" / "plan_parent.md"
+    _write(parent, _body("日本語のパス") + "\n## 変更予定ファイル\n\n- docs/仕様.md\n")
+    _write(project / "docs" / "仕様.md", "changed\n")
+    subprocess.run(["git", "init"], cwd=project, check=True, capture_output=True)
+    _git(project, "config", "core.quotePath", "true")
+
+    result = check_closeout(parent, project_dir=project, config=_cfg(project))
+
+    assert "docs/仕様.md" in result.git["dirty_overlap"]
+    assert any(check["reason"] == "planned_file_is_dirty" for check in result.manual_checks)
+    assert result.verdict == "manual_review_required"
+
+
+def test_closeout_reads_both_paths_of_a_renamed_non_ascii_file(tmp_path: Path):
+    project = tmp_path / "repo"
+    parent = project / "docs" / "local" / "plan_parent.md"
+    _write(parent, _body("改名") + "\n## 変更予定ファイル\n\n- docs/新しい名前.md\n")
+    _write(project / "docs" / "古い名前.md", "body\n")
+    subprocess.run(["git", "init"], cwd=project, check=True, capture_output=True)
+    _git(project, "config", "core.quotePath", "true")
+    hooks = tmp_path / "no-hooks"
+    hooks.mkdir()
+    _git(project, "add", "docs/古い名前.md")
+    _git(
+        project, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+        "-c", f"core.hooksPath={hooks.as_posix()}", "-c", "commit.gpgsign=false",
+        "commit", "-q", "-m", "init",
+    )
+    _git(project, "mv", "docs/古い名前.md", "docs/新しい名前.md")
+
+    result = check_closeout(parent, project_dir=project, config=_cfg(project))
+
+    assert {"docs/新しい名前.md", "docs/古い名前.md"} <= set(result.git["dirty"])
+    assert "docs/新しい名前.md" in result.git["dirty_overlap"]
+
+
 def test_closeout_follows_docs_local_junction_when_supported(tmp_path: Path):
     project = tmp_path / "repo"
     target = tmp_path / "local-notes"

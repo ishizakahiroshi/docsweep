@@ -274,6 +274,40 @@ def test_api_capture_extract_rejects_empty_text(app_client: TestClient):
     assert r.status_code == 400
 
 
+def test_api_capture_save_returns_files_written_before_a_write_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+):
+    """途中で書けなくなっても、書けた分を saved で返す（再実行で二重にしない）。"""
+    import docsweep.capture.service as service
+
+    real = service.write_atomic
+    calls = {"n": 0}
+
+    def flaky(path, text, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise OSError("synthetic write failure")
+        return real(path, text, **kwargs)
+
+    monkeypatch.setattr(service, "write_atomic", flaky)
+    client = _client_swallow(tmp_path)
+    drafts = [
+        {"id": f"d{i}", "kind": "plan", "title": f"t{i}", "body": f"# [計画] t{i}\n",
+         "suggested_filename": f"plan_t{i}.md"}
+        for i in (1, 2, 3)
+    ]
+    r = client.post(
+        "/api/capture/save",
+        params={"token": TOKEN},
+        json={"drafts": drafts, "project": "proj_x"},
+    )
+
+    assert r.status_code == 500
+    body = r.json()
+    assert body["count"] == 1
+    assert [Path(p).name for p in body["saved"]] == ["plan_t1.md"]
+
+
 # ---------------- /api/config/roots ----------------
 
 
