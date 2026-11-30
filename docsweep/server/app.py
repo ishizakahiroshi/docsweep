@@ -35,7 +35,13 @@ from .routes import graph as graph_routes
 from .routes import resurrect as resurrect_routes
 from .i18n import LANG_COOKIE, SUPPORTED_LANGS, get_messages, resolve_lang
 from .sanitize import sanitize_html
-from .security import TOKEN_COOKIE, check_token, is_cross_origin_write, resolve_under_roots
+from .security import (
+    TOKEN_COOKIE,
+    check_token,
+    is_cross_origin_write,
+    project_dir_for_doc,
+    resolve_doc_path,
+)
 
 _DIR = Path(__file__).parent
 TEMPLATES = Jinja2Templates(directory=str(_DIR / "templates"))
@@ -249,15 +255,14 @@ def create_app(
         allow_sensitive: bool = Query(default=False),
     ):
         check_token(request, token, status_code=403, detail=t("web.invalid_token"))
-        resolved = resolve_under_roots(path, state.config.roots)
+        resolved = resolve_doc_path(path, state.config)
         if resolved is None:
             raise HTTPException(status_code=403, detail=t("web.path_outside_roots"))
         if not resolved.is_file():
             raise HTTPException(status_code=404, detail=t("web.not_found"))
         text = resolved.read_text(encoding="utf-8", errors="replace")
         from ..secrets_guard import SensitiveContentError, enforce_secret_policy
-        from ..work_queue import find_project_dir
-        project_root = find_project_dir(config=state.config, cwd=resolved.parent)
+        project_root = project_dir_for_doc(resolved, state.config)
         effective_config = config_for_project(state.config, project_root)
         try:
             enforce_secret_policy(
@@ -290,7 +295,7 @@ def create_app(
         to: str | None = Form(default=None),
     ):
         check_token(request, token, status_code=403, detail=t("web.invalid_token"))
-        resolved = resolve_under_roots(path, state.config.roots)
+        resolved = resolve_doc_path(path, state.config)
         if resolved is None:
             raise HTTPException(status_code=403, detail=t("web.path_outside_roots"))
         result = run_scan(state.config)
@@ -307,7 +312,7 @@ def create_app(
     def api_open(request: Request, token: str = Form(default=""), path: str = Form(...)):
         """既定アプリで開く（補助・従）。冪等な閲覧操作のみ・ルート配下限定。"""
         check_token(request, token, status_code=403, detail=t("web.invalid_token"))
-        resolved = resolve_under_roots(path, state.config.roots)
+        resolved = resolve_doc_path(path, state.config)
         if resolved is None or not resolved.is_file():
             raise HTTPException(status_code=403, detail=t("web.path_outside_roots"))
         _open_in_default_app(resolved)
@@ -317,7 +322,7 @@ def create_app(
     def api_reveal(request: Request, token: str = Form(default=""), path: str = Form(...)):
         """ファイルの置き場フォルダを OS のファイルマネージャで開く（補助・従）。ルート配下限定。"""
         check_token(request, token, status_code=403, detail=t("web.invalid_token"))
-        resolved = resolve_under_roots(path, state.config.roots)
+        resolved = resolve_doc_path(path, state.config)
         if resolved is None or not resolved.is_file():
             raise HTTPException(status_code=403, detail=t("web.path_outside_roots"))
         _reveal_in_file_manager(resolved)

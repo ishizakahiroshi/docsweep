@@ -3,6 +3,8 @@
 - バインドは 127.0.0.1 固定・トークン必須（呼び出し側で検証）。
 - 閲覧/プレビュー/起動できる対象はスキャンルート配下のパスに限定。
   realpath 解決後にルート配下か検証し、外れたら拒否（任意パス起動・`..` 脱出を防ぐ）。
+  例外は、ルートの中の project が queue としてつないだ外のフォルダのうち、利用者が
+  ``~/.docsweep/config.yaml`` の ``trusted_queue_dirs`` に書いた先だけ（:func:`resolve_doc_path`）。
 - テキスト（.md）のみ。
 """
 
@@ -116,3 +118,48 @@ def resolve_under_roots(raw_path: str, roots: list[Path]) -> Path | None:
         if _is_under(rc, rr):
             return resolved
     return None
+
+
+def resolve_in_declared_queue(raw_path: str, config) -> Path | None:
+    """スキャンルートの外へつないだ、信じてよい queue の中の ``.md`` なら実体の Path を返す。
+
+    信じてよいのは、スキャンルートの中の project が queue として宣言していて、その実体が
+    利用者の ``~/.docsweep/config.yaml`` の ``trusted_queue_dirs`` の中にある link だけ
+    （:func:`docsweep.queue_trust.declared_linked_queue_doc`）。それ以外は None。
+    """
+    if not raw_path:
+        return None
+    try:
+        resolved = Path(os.path.realpath(raw_path))
+    except OSError:
+        return None
+    if resolved.suffix.lower() != ".md":
+        return None
+    from ..queue_trust import declared_linked_queue_doc
+
+    if declared_linked_queue_doc(resolved, config) is None:
+        return None
+    return resolved
+
+
+def resolve_doc_path(raw_path: str, config) -> Path | None:
+    """看板が扱う文書のパスを解決する（スキャンルートの中か、信じてよい外の queue の中）。
+
+    まず :func:`resolve_under_roots`（スキャンルートの中）で解き、外なら
+    :func:`resolve_in_declared_queue` に回す。どちらでもなければ None（呼び出し側で 403）。
+    """
+    resolved = resolve_under_roots(raw_path, list(config.roots))
+    if resolved is not None:
+        return resolved
+    return resolve_in_declared_queue(raw_path, config)
+
+
+def project_dir_for_doc(resolved: Path, config) -> Path:
+    """文書の設定（secret_policy など）を引く project。外の queue の文書は宣言元の project。"""
+    from ..queue_trust import declared_linked_queue_doc
+    from ..work_queue import find_project_dir
+
+    linked = declared_linked_queue_doc(resolved, config)
+    if linked is not None:
+        return linked.project
+    return find_project_dir(config=config, cwd=resolved.parent)

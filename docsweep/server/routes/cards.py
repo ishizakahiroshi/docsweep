@@ -19,6 +19,7 @@ from ...atomic import ConflictError
 from ...bulk_confirm import BulkConfirmRequired
 from ...bulk_confirm import require as bulk_require
 from ...i18n import t
+from ...queue_trust import declared_linked_queue_doc
 from ...scan import detect_project_for_path
 from ...services.archive import archive_done, undo_last_batch
 from ...services.content import ContentValidationError, update_content
@@ -32,14 +33,14 @@ from ...services.frontmatter import (
 )
 from ...services.status import StatusValidationError, UpdateStatusResult, update_status
 from ...state import set_pinned, set_snooze
-from ..security import check_token, resolve_under_roots
+from ..security import check_token, resolve_doc_path
 
 router = APIRouter()
 
 
 def _resolve(request: Request, raw_path: str) -> Path:
     cfg = request.app.state.docsweep.config
-    resolved = resolve_under_roots(raw_path, cfg.roots)
+    resolved = resolve_doc_path(raw_path, cfg)
     if resolved is None:
         raise HTTPException(status_code=403, detail=t("web.path_outside_roots"))
     if not resolved.is_file():
@@ -55,7 +56,9 @@ def _project_root_for(path: Path, config) -> Path:
     宣言元のリポジトリへ引き戻す。看板は scan の ``project_root`` の state.json を読むので、
     ここがずれると先送り回数・snooze・pin が画面に出ない。
 
-    スキャンルートの外のときだけ、従来の判定（marker を上へ辿り、無ければスキャンルート）に戻る。
+    スキャンルートの外にある、信じてよい queue（``trusted_queue_dirs`` の先）の文書は、その
+    queue を宣言した project にする。それ以外でスキャンルートの外のときだけ、従来の判定
+    （marker を上へ辿り、無ければスキャンルート）に戻る。
     """
     roots = list(config.roots)
     try:
@@ -64,6 +67,9 @@ def _project_root_for(path: Path, config) -> Path:
         detected = None
     if detected is not None:
         return detected
+    linked = declared_linked_queue_doc(path, config)
+    if linked is not None:
+        return linked.project
     cur = path.parent.resolve()
     while True:
         for marker in (".docsweep.yaml", ".git", "pyproject.toml", "package.json"):
@@ -226,7 +232,7 @@ def post_archive(
 def _try_resolve(request: Request, raw_path: str) -> tuple[Path | None, dict | None]:
     """スコープ境界チェック。OK で (Path, None)、NG で (None, failed-entry dict)。"""
     cfg = request.app.state.docsweep.config
-    resolved = resolve_under_roots(raw_path, cfg.roots)
+    resolved = resolve_doc_path(raw_path, cfg)
     if resolved is None or not resolved.is_file():
         return None, {
             "path": raw_path,

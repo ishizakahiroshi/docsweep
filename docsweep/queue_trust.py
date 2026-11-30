@@ -27,6 +27,7 @@ from __future__ import annotations
 import os
 import subprocess
 from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -284,6 +285,81 @@ def trusted_queue_target(
     if not queue_link_is_user_made(Path(project_dir), Path(queue), declared_dirs=declared_dirs):
         return None
     return real
+
+
+@dataclass(frozen=True)
+class LinkedQueueDoc:
+    """スキャンルートの外へつないだ queue の中の文書と、その queue を宣言した project。"""
+
+    project: Path  # 宣言元の project（スキャンが見つけた字面のパス）
+    queue: Path  # project から見た queue の字面のパス（例: ``<project>/docs/local``）
+    queue_real: Path  # queue の実体
+
+    def logical(self, real: Path) -> Path:
+        """実体のパスを、project から見た字面のパスへ置き換える。"""
+        return self.queue / Path(real).relative_to(self.queue_real)
+
+
+def _under_any_root(real: Path, config: Config) -> bool:
+    for root in config.roots:
+        try:
+            root_real = Path(root).resolve()
+        except (OSError, RuntimeError):
+            continue
+        if _covers(root_real, real):
+            return True
+    return False
+
+
+def declared_linked_queue_doc(path: Path, config: Config | None) -> LinkedQueueDoc | None:
+    """``path`` が、スキャンルートの外へつないだ信じてよい queue の中なら、その対応を返す。
+
+    看板（Web）と MCP は、スキャンルートの中の文書だけを開いて書き換える。queue を junction /
+    symlink でスキャンルートの外のフォルダへつないでいると、その文書は看板に出るのに開けない。
+    そこで、次をすべて満たすときだけ、その文書も扱えるようにする（満たさなければ None）。
+
+    - ``path`` の実体がスキャンルートの外にある（中なら今までどおりの判定に任せる）。
+    - スキャンルートの中の project が、その実体を自分の queue（``work_dir``）として宣言している。
+    - queue の実体が、利用者自身の ``~/.docsweep/config.yaml`` の ``trusted_queue_dirs`` で宣言した
+      場所の中にある（junction でも宣言が要る。Web サーバーが書ける場所を、利用者が書いた先に限る）。
+    - :func:`trusted_queue_target` がその実体を信じる（git に追跡された symlink、ルート・ホーム・
+      project・スキャンルートやその祖先を指す link は信じない。undo・archive と同じ信じ方）。
+    """
+    if config is None:
+        return None
+    declared_dirs = list(getattr(config, "trusted_queue_dirs", []) or [])
+    if not declared_dirs:
+        return None
+    try:
+        real = Path(os.path.realpath(os.fspath(path)))
+    except (OSError, ValueError):
+        return None
+    if _under_any_root(real, config):
+        return None
+    from .config import project_work_settings, resolve_work_dir
+    from .scan import work_dir_aliases
+
+    best: LinkedQueueDoc | None = None
+    for root in config.roots:
+        try:
+            root_real = Path(root).resolve()
+        except (OSError, RuntimeError):
+            continue
+        for queue_real, project in work_dir_aliases(root_real, config).items():
+            if not _covers(queue_real, real):
+                continue
+            if best is not None and len(queue_real.parts) <= len(best.queue_real.parts):
+                continue
+            if not _declared(queue_real, declared_dirs):
+                continue
+            try:
+                queue = resolve_work_dir(project, project_work_settings(project, config)[0])
+            except (OSError, ValueError):
+                continue
+            if trusted_queue_target(project, queue, config) != queue_real:
+                continue
+            best = LinkedQueueDoc(project=project, queue=queue, queue_real=queue_real)
+    return best
 
 
 def _user_work_dir(config: Config | None) -> str:

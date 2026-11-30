@@ -489,6 +489,8 @@ Git ignore されていても設定済み queue を確認できます。秘密�
 symlink の先を `sweep` / `promote` / `undo` で信じるのは、その先を自分の `~/.docsweep/config.yaml` の
 `trusted_queue_dirs` に書いたときだけです（プロジェクトの `.docsweep.yaml` には書けません）。
 ファイルシステムのルート・ホーム・プロジェクト・スキャンルートや、それらの祖先を指す link は信じません。
+link の先がスキャンルートの外にあるとき、その文書を看板（Web UI）と MCP から開いて編集・ラベル変更
+できるのも、先を `trusted_queue_dirs` に書いたときだけです（junction でも書く必要があります）。
 
 ```yaml
 # ~/.docsweep/config.yaml

@@ -29,6 +29,7 @@ from .inject import eject as do_eject
 from .inject import eject_global as do_eject_global
 from .inject import inject as do_inject
 from .inject import inject_global as do_inject_global
+from .queue_trust import declared_linked_queue_doc
 from .reports import build_triage, render_summary
 from .scan import detect_project_for_path
 from .security import PathScopeError, resolve_writable_md
@@ -60,8 +61,10 @@ def _project_root_for(abs_path: Path, config: Config) -> Path:
     symlink で外へ出した queue の文書を宣言元のリポジトリへ引き戻し、看板が読む
     state.json と同じ場所に書く。
 
-    スキャンルートの外のときだけ、従来の判定（最寄りの祖先で ``config.project_markers``
-    のどれかを持つディレクトリ。見つからなければスキャンルート）に戻る。
+    スキャンルートの外にある、信じてよい queue（``trusted_queue_dirs`` の先）の文書は、その
+    queue を宣言した project にする。それ以外でスキャンルートの外のときだけ、従来の判定
+    （最寄りの祖先で ``config.project_markers`` のどれかを持つディレクトリ。見つからなければ
+    スキャンルート）に戻る。
     """
     try:
         detected = detect_project_for_path(abs_path, config)
@@ -69,6 +72,9 @@ def _project_root_for(abs_path: Path, config: Config) -> Path:
         detected = None
     if detected is not None:
         return detected
+    linked = declared_linked_queue_doc(abs_path, config)
+    if linked is not None:
+        return linked.project
     cur = abs_path.parent
     while True:
         for marker in config.project_markers:
@@ -113,7 +119,7 @@ def _valid_project_dir(project: str | None, config: Config) -> Path | None:
 def _resolve_or_error(path: str, config: Config) -> tuple[Path | None, dict | None]:
     """スコープ境界チェック。OK で (Path, None)、NG で (None, error dict)。"""
     try:
-        resolved = resolve_writable_md(path, roots=list(config.roots))
+        resolved = resolve_writable_md(path, roots=list(config.roots), config=config)
         return resolved, None
     except PathScopeError as e:
         return None, {"error": str(e), "path": path, "kind": "path_scope"}

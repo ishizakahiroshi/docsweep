@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "b277a8907a49ecb134cddbe8dfe4fc382283cb1c",
+    "commit": "3e49a3511963e0dbd390a674c0f3a9b83422bb66",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 427,
-    "analyzed": 283,
+    "discovered": 428,
+    "analyzed": 284,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 135,
@@ -9321,6 +9321,35 @@
         "summary": {
           "state": "value",
           "value": "build_triage / slim_record の C3 スキーマ拡張を検証する。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_trusted_outside_queue_web_mcp.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "スキャンルートの外へつないだ queue の文書を、看板と MCP から開いて直せる（trusted_queue_dirs の先だけ）。"
         },
         "authentication": {
           "state": "not_configured"

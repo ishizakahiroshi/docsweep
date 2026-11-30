@@ -448,6 +448,8 @@ If `work_dir` is a link to a folder outside the project, a Windows junction work
 trusted for `sweep` / `promote` / `undo` only when its target is listed in your own
 `~/.docsweep/config.yaml` (a project's `.docsweep.yaml` cannot declare it). Links to the filesystem
 root, your home folder, the project, a scan root, or an ancestor of them are never trusted.
+When the link target is outside every scan root, the board (Web UI) and MCP can open, edit, and relabel
+its documents only when the target is listed in `trusted_queue_dirs` (this applies to junctions too).
 
 ```yaml
 # ~/.docsweep/config.yaml
