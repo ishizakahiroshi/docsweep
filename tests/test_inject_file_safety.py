@@ -123,7 +123,7 @@ def test_eject_does_not_touch_a_link_into_the_git_dir(tmp_path, manifest):
     git_dir = proj / ".git"
     git_dir.mkdir()
     target = git_dir / "SYNTHETIC.md"
-    original = f"SYNTHETIC\n\n{MARK_START}\nbody\n{MARK_END}\n".encode("utf-8")
+    original = f"SYNTHETIC\n\n{MARK_START}\nbody\n{MARK_END}\n".encode()
     target.write_bytes(original)
     _symlink(proj / "CLAUDE.md", Path(".git") / "SYNTHETIC.md")
 
@@ -276,7 +276,7 @@ def test_unpaired_start_line_stops_without_rewriting(tmp_path, manifest, op):
     assert any("CLAUDE.md" in w for w in result.warnings)
 
 
-_BOM = "﻿".encode("utf-8")
+_BOM = "﻿".encode()
 
 
 def test_inject_is_idempotent_when_the_file_starts_with_a_bom(tmp_path, manifest):
@@ -324,7 +324,7 @@ def test_eject_removes_a_block_at_the_start_of_a_bom_file(tmp_path, manifest):
 
     result = eject(proj)
 
-    assert path.read_bytes() == _BOM + "# Proj\n\nKEEP-THIS-USER-TEXT\n".encode("utf-8")
+    assert path.read_bytes() == _BOM + b"# Proj\n\nKEEP-THIS-USER-TEXT\n"
     assert "CLAUDE.md" in result.removed
     assert not [w for w in result.warnings if "CLAUDE.md" in w]
 
