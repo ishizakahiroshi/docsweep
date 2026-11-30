@@ -216,22 +216,15 @@ def test_staged_blobs_are_read_with_one_git_process(tmp_path, monkeypatch):
         monkeypatch.setenv(key, value)
     monkeypatch.chdir(repo.path)
     cat_file_calls: list[list[str]] = []
-    real_run, real_check_output = subprocess.run, subprocess.check_output
+    real_popen = subprocess.Popen
 
-    def _record(argv):
-        if isinstance(argv, (list, tuple)) and "cat-file" in argv:
-            cat_file_calls.append(list(argv))
+    class Popen(real_popen):  # run / check_output も中で Popen を使う
+        def __init__(self, argv, *args, **kwargs):
+            if isinstance(argv, (list, tuple)) and "cat-file" in argv:
+                cat_file_calls.append(list(argv))
+            super().__init__(argv, *args, **kwargs)
 
-    def run(argv, *args, **kwargs):
-        _record(argv)
-        return real_run(argv, *args, **kwargs)
-
-    def check_output(argv, *args, **kwargs):
-        _record(argv)
-        return real_check_output(argv, *args, **kwargs)
-
-    monkeypatch.setattr(module.subprocess, "run", run)
-    monkeypatch.setattr(module.subprocess, "check_output", check_output)
+    monkeypatch.setattr(module.subprocess, "Popen", Popen)
 
     code = module.main([])
 
@@ -239,12 +232,74 @@ def test_staged_blobs_are_read_with_one_git_process(tmp_path, monkeypatch):
     assert len(cat_file_calls) == 1, cat_file_calls
 
 
+def test_staged_blobs_are_not_all_held_in_memory_at_once(tmp_path, monkeypatch):
+    import tracemalloc
+
+    repo = Repo(tmp_path)
+    repo.write(".docsweep.yaml", "work_policy: shared\n")
+    blob_size = 1024 * 1024
+    count = 8
+    (repo.path / "data").mkdir()
+    for i in range(count):
+        line = f"synthetic large line {i} ".ljust(63, "x").encode("ascii") + b"\n"
+        (repo.path / "data" / f"large_{i}.txt").write_bytes(line * (blob_size // 64))
+    repo.git("-c", "core.autocrlf=false", "add", "-A")
+
+    module = _load_hook_module()
+    for key, value in repo.env.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.chdir(repo.path)
+
+    tracemalloc.start()
+    try:
+        errors, _warnings = module._check_staged_privacy()
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+        getattr(module, "_BLOBS", None) and module._BLOBS.close()
+
+    assert errors == []
+    # 8 件 × 1 MB を全部溜めると 8 MB 以上（文字列にした分も足すと 16 MB 以上）になる。
+    # 1 件ずつ読んで捨てるなら、1 件分の数倍（読んだ bytes と文字列など）で収まる。
+    assert peak < 4 * blob_size, peak
+
+
+def test_blob_reader_keeps_its_place_after_binary_and_missing_objects(tmp_path, monkeypatch):
+    repo = Repo(tmp_path)
+    tricky = b"\x00\x01binary\n" + b"0" * 40 + b" blob 5\nfake\n\xff\xfe"  # 末尾に改行なし
+    (repo.path / "tricky.bin").write_bytes(tricky)
+    (repo.path / "plain.txt").write_bytes(b"synthetic plain\r\nsecond line\n")
+    repo.git("-c", "core.autocrlf=false", "add", "-A")
+    oids = {
+        name: subprocess.run(
+            ["git", "rev-parse", f":{name}"], cwd=repo.path, env=repo.env,
+            capture_output=True, text=True, check=True,
+        ).stdout.strip()
+        for name in ("tricky.bin", "plain.txt")
+    }
+
+    module = _load_hook_module()
+    monkeypatch.chdir(repo.path)
+    try:
+        assert module._blob_text("0" * 40) is None  # 無い object
+        assert module._blob_text("not an object id\n" + oids["plain.txt"]) is None
+        assert module._blob_text(oids["tricky.bin"]) == tricky.decode("utf-8", errors="replace")
+        assert module._blob_text(oids["plain.txt"]) == "synthetic plain\r\nsecond line\n"
+        assert module._blob_text("f" * 40) is None
+        assert module._blob_text(oids["plain.txt"]) == "synthetic plain\r\nsecond line\n"
+    finally:
+        getattr(module, "_BLOBS", None) and module._BLOBS.close()
+
+
 def test_unreadable_blob_is_not_passed(tmp_path, monkeypatch):
     repo = Repo(tmp_path)
     module = _load_hook_module()
     monkeypatch.chdir(repo.path)
 
-    assert module._blob_text("0" * 40) is None
+    try:
+        assert module._blob_text("0" * 40) is None
+    finally:
+        getattr(module, "_BLOBS", None) and module._BLOBS.close()
 
 
 def test_fallback_parser_drops_trailing_comments(monkeypatch):

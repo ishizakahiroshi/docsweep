@@ -505,57 +505,95 @@ def _staged_entries() -> list[tuple[Path, str]]:
     return entries
 
 
-_BLOB_CACHE: dict[str, str | None] = {}
+_OID_RE = re.compile(r"[0-9a-fA-F]{4,64}")
 
 
-def _load_blobs(blobs: list[str]) -> None:
-    """index の blob の中身を 1 本の ``git cat-file --batch`` でまとめて読み、控えておく。
+class _BlobReader:
+    """index の blob の中身を、1 本の ``git cat-file --batch`` から 1 件ずつ読む。
 
-    ファイルごとに git を起こすと、大きな commit で hook が遅くなるため。読めなかった blob は
-    None として控える（呼び出し側は通さない）。
+    ファイルごとに git を起こすと大きな commit で hook が遅くなる。一方で全部の中身を
+    1 回の出力に溜めると、大きなバイナリを含む commit でメモリを食う。そこで git は
+    1 本だけ起こし、頼んだ 1 件の中身だけを読んで返す（呼び出し側は使ったら捨てる）。
+    読めなかった blob は None を返す（呼び出し側は通さない）。読み取りの位置が崩れたら、
+    それ以降も全部 None にする。
     """
-    wanted = [blob for blob in dict.fromkeys(blobs) if blob not in _BLOB_CACHE]
-    if not wanted:
-        return
-    try:
-        proc = subprocess.run(
-            ["git", "cat-file", "--batch"],
-            input=("\n".join(wanted) + "\n").encode("ascii", errors="replace"),
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
-        )
-    except (FileNotFoundError, OSError):
-        proc = None
-    out = proc.stdout if proc is not None and proc.returncode == 0 else b""
-    pos = 0
-    for blob in wanted:
-        newline = out.find(b"\n", pos)
-        if newline == -1:
-            _BLOB_CACHE[blob] = None
-            continue
-        header = out[pos:newline].split()
-        pos = newline + 1
-        if len(header) != 3:  # "<id> missing" など
-            _BLOB_CACHE[blob] = None
-            continue
+
+    def __init__(self) -> None:
+        self._proc: subprocess.Popen[bytes] | None = None
+        self._broken = False
+
+    def _start(self) -> subprocess.Popen[bytes] | None:
+        if self._proc is None and not self._broken:
+            try:
+                self._proc = subprocess.Popen(
+                    ["git", "cat-file", "--batch"],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                )
+            except OSError:
+                self._broken = True
+        return self._proc
+
+    def _read_exact(self, stream: Any, size: int) -> bytes:
+        chunks: list[bytes] = []
+        remaining = size
+        while remaining > 0:
+            chunk = stream.read(remaining)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        return b"".join(chunks)
+
+    def read(self, blob: str) -> str | None:
+        if not _OID_RE.fullmatch(blob):
+            return None
+        proc = self._start()
+        if proc is None or proc.stdin is None or proc.stdout is None:
+            return None
         try:
+            proc.stdin.write(blob.encode("ascii") + b"\n")
+            proc.stdin.flush()
+            line = proc.stdout.readline()
+            if not line.endswith(b"\n"):
+                raise OSError("cat-file stopped")
+            header = line.split()
+            if len(header) != 3:  # "<id> missing" など。中身は続かない
+                return None
             size = int(header[2])
-        except ValueError:
-            _BLOB_CACHE[blob] = None
-            pos = len(out)
-            continue
-        content = out[pos:pos + size]
-        pos += size + 1  # 中身の後ろの改行
-        if header[1] != b"blob" or len(content) != size:
-            _BLOB_CACHE[blob] = None
-            continue
-        _BLOB_CACHE[blob] = content.decode("utf-8", errors="replace")
+            content = self._read_exact(proc.stdout, size)
+            if len(content) != size or proc.stdout.read(1) != b"\n":
+                raise OSError("cat-file output was cut")
+        except (OSError, ValueError):
+            self._broken = True
+            self.close()
+            return None
+        if header[1] != b"blob":
+            return None
+        return content.decode("utf-8", errors="replace")
+
+    def close(self) -> None:
+        proc, self._proc = self._proc, None
+        if proc is None:
+            return
+        for stream in (proc.stdin, proc.stdout):
+            try:
+                if stream is not None:
+                    stream.close()
+            except OSError:
+                pass
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
+_BLOBS = _BlobReader()
 
 
 def _blob_text(blob: str) -> str | None:
     """index の blob の中身（作業ツリーではなく commit される中身）。読めなければ None。"""
-    if blob not in _BLOB_CACHE:
-        _load_blobs([blob])
-    return _BLOB_CACHE.get(blob)
+    return _BLOBS.read(blob)
 
 
 def _staged_md_files() -> list[tuple[Path, str]]:
@@ -787,8 +825,6 @@ def _check_staged_privacy() -> tuple[list[str], list[str]]:
 
     errors: list[str] = []
     warnings: list[str] = []
-    if secret_policy != "off" and os.environ.get("DOCSWEEP_ALLOW_SENSITIVE") != "1":
-        _load_blobs([blob for _rel, blob in staged])
     for rel, blob in staged:
         candidate = (root / rel).resolve()
         try:
@@ -816,6 +852,13 @@ def _check_staged_privacy() -> tuple[list[str], list[str]]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return _main(argv)
+    finally:
+        _BLOBS.close()
+
+
+def _main(argv: list[str] | None) -> int:
     # 辞書が無いと何も言えないので、対象の有無に関係なく最初に止める
     # （hook だけを手でコピーした等。install-hooks の再実行で直る）。
     if _load_catalog() is None:
@@ -839,7 +882,6 @@ def main(argv: list[str] | None = None) -> int:
         secret_warnings.extend(privacy_warnings)
     if not targets and not all_errors and not secret_warnings:
         return 0
-    _load_blobs([blob for _p, blob in targets if blob is not None])
     for p, blob in targets:
         if blob is None:
             all_errors.extend(_check_one(p, format_warnings))
