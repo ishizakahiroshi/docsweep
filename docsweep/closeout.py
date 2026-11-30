@@ -26,7 +26,7 @@ from .detect import (
 )
 from .doc_vocab import heading, heading_variants
 from .i18n import SUPPORTED_LANGS, t, variants
-from .linkcheck import _extract_files_from_section, _extract_section
+from .linkcheck import _extract_files_from_section, _extract_section, is_unc_or_device_path
 from .scan import ALWAYS_SKIP_DIRS, _is_ignored, _read_gitignore
 from .services.frontmatter import read_frontmatter_text
 
@@ -912,16 +912,27 @@ def _linkcheck_details(doc: _CloseoutDoc, project_root: Path) -> dict[str, Any]:
     declared: list[dict[str, Any]] = []
     for raw in raw_files:
         value = raw.strip().strip("`")
+        if is_unc_or_device_path(value):
+            # UNC・デバイスパスは解決も存在確認もしない（相手のホストへ繋がない）。
+            declared.append({
+                "path": value,
+                "resolved_path": value.replace("\\", "/"),
+                "exists": None,
+                "inside_project": False,
+            })
+            continue
         candidate = (
             _lexical_path(value, base=project_root)
             if not Path(value).is_absolute()
             else _lexical_path(value)
         )
+        # project の外は存在を確かめない（未確認 = None）。判定は外として missing_or_outside。
+        inside_project = _is_under(candidate, project_root)
         declared.append({
             "path": value,
             "resolved_path": candidate.as_posix(),
-            "exists": candidate.exists(),
-            "inside_project": _is_under(candidate, project_root),
+            "exists": candidate.exists() if inside_project else None,
+            "inside_project": inside_project,
         })
     if not declared:
         hint = "no_files_declared"

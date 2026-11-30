@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 import subprocess
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from .config import Config
 from .doc_vocab import heading_variants
@@ -135,6 +135,19 @@ def _extract_files_from_section(section: str) -> list[str]:
     return fallback
 
 
+def is_unc_or_device_path(value: str) -> bool:
+    """UNC（``\\\\host\\share``）やデバイスパス（``\\\\?\\`` / ``\\\\.\\``）なら True。
+
+    文書に書かれたパスをそのまま stat すると、Windows は UNC の相手へ SMB で繋ぎ、
+    利用者の資格情報で認証しようとする。plan の本文は他人や AI が書けるので、
+    文書由来のパスはこの形を解決しない（存在確認も git log もしない）。
+    """
+    text = value.strip()
+    if text.startswith(("\\\\", "//", "\\/", "/\\")):
+        return True
+    return PureWindowsPath(text).drive.startswith("\\\\")
+
+
 def _git_log_count(repo: Path, file_path: Path, since_iso: str | None) -> int:
     """git log でファイルの touch 回数を数える。リポジトリ外なら 0。"""
     args = ["git", "-C", str(repo), "log", "--pretty=oneline"]
@@ -207,6 +220,15 @@ def _check_one(record: FileRecord) -> LinkCheckResult:
     exists_count = 0
     touched_count = 0
     for raw in raw_files:
+        if is_unc_or_device_path(raw):
+            # 存在は確かめない（ネットワーク先へ繋がない）。数えるときは未実装として扱う。
+            statuses.append(FileStatus(
+                path=raw,
+                exists=False,
+                touches_since_plan=0,
+                mentioned_in_commit=False,
+            ))
+            continue
         candidate = repo / raw if not Path(raw).is_absolute() else Path(raw)
         exists = candidate.exists()
         if exists:
