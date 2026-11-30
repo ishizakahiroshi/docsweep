@@ -275,6 +275,8 @@
   "provenance_hint.model_unknown": "The execution model will be recorded as unknown ({command}). Pass the currently running model with {flags} to record the real values",
   "services_archive.skip_not_archivable": "label is {label} - not archivable",
   "services_archive.skip_not_found": "path not found in scan result",
+  "services_archive.skip_held": "Not moved by the archive_refs.scope: repo check: {reasons}",
+  "services_archive.skip_guard_failed": "the archive_refs settings of this project could not be read",
   "services_archive.undo_source_missing": "The archived file was not found",
   "services_archive.undo_destination_exists": "A file already exists at the restore destination",
   "services_archive.undo_entry_rejected": "Skipped a move-log entry that does not point to a document inside this scan root ({reason})",

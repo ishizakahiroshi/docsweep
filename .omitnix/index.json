@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "68101ae000658f86c5e25321670b4b2aa963c2d2",
+    "commit": "b277a8907a49ecb134cddbe8dfe4fc382283cb1c",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 426,
-    "analyzed": 282,
+    "discovered": 427,
+    "analyzed": 283,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 135,
@@ -6167,6 +6167,35 @@
         "summary": {
           "state": "value",
           "value": "Explicit apply targets must not scan the workspace before each operation."
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_archive_done_repo_scope.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "看板と MCP の ``archive_done`` も ``archive_refs.scope: repo`` に従う。"
         },
         "authentication": {
           "state": "not_configured"

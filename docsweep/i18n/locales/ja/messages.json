@@ -275,6 +275,8 @@
   "provenance_hint.model_unknown": "実行モデルが unknown のまま記録されます（{command}）。いま動いているモデルの値を {flags} で渡すと実値で残ります",
   "services_archive.skip_not_archivable": "ラベルが {label} なので archive できません",
   "services_archive.skip_not_found": "スキャン結果にこのパスがありません",
+  "services_archive.skip_held": "archive_refs.scope: repo の確認で移しませんでした: {reasons}",
+  "services_archive.skip_guard_failed": "このプロジェクトの archive_refs の設定を読めませんでした",
   "services_archive.undo_source_missing": "archive 先ファイルが見つかりません",
   "services_archive.undo_destination_exists": "復元先に既にファイルがあります",
   "services_archive.undo_entry_rejected": "このスキャンルートの中の文書を指していない移動ログの行なので、戻しませんでした（{reason}）",

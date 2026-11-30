@@ -4,6 +4,8 @@
 - ``[様子見]`` は明示指定でも拒否（寝かせを守る）
 - ``[完了]`` / ``[廃止]`` 以外は absolutely 移送しない
 - ``docsweep_policy: never_archive`` は ``[完了]`` / ``[廃止]`` でも移さない（skipped に出す）
+- ``archive_refs.scope: repo`` の project は sweep と同じく、移す前に止め（held。skipped にも
+  理由つきで出す）、repo 全体の参照を書き換え、移した後に検証する（verify）
 - 物理削除は持たない（最悪 archive 止まり）
 - 同名衝突は連番 ``_2``（archive.dedupe_path 経由）
 
@@ -37,7 +39,17 @@ from ..archive import _now_iso, append_move_log, move_log_path, new_batch_id
 from ..archive_guard import _settings_layer
 from ..atomic import ConflictError
 from ..config import Config, project_work_settings, resolve_work_dir
-from ..engine import _project_dir_for, archive_doc, run_scan
+from ..engine import (
+    _guard_candidates,
+    _is_held,
+    _preview_verify,
+    _project_dir_for,
+    _repo_scopes,
+    _snapshot,
+    _verify,
+    archive_doc,
+    run_scan,
+)
 from ..i18n import t
 from ..models import MoveLogEntry
 from ..provenance import follow_move_safely
@@ -77,6 +89,10 @@ class ArchiveDoneResult:
     failed: list[dict] = field(default_factory=list)
     ref_updates: list[dict] = field(default_factory=list)
     ref_failed: list[dict] = field(default_factory=list)
+    # ``archive_refs.scope: repo`` の project で、移す前に止めた文書と、移した後の検証
+    # （dry-run では見込み）。sweep と同じく、repo の範囲を使ったときだけ出す。
+    held: list[dict] = field(default_factory=list)
+    verify: dict | None = None
 
     def to_dict(self) -> dict:
         data = {
@@ -90,6 +106,10 @@ class ArchiveDoneResult:
         }
         if self.ref_failed:
             data["ref_failed"] = list(self.ref_failed)
+        if self.held:
+            data["held"] = list(self.held)
+        if self.verify is not None:
+            data["verify"] = self.verify
         return data
 
 
@@ -123,6 +143,7 @@ def archive_done(
     # 同一実行を識別する batch_id（Undo で逆引きするため）。dry_run でも一応振っておく。
     batch_id = new_batch_id()
     ref_moves: list[tuple[move_refs.Move, str, Path, str]] = []
+    candidates = []
 
     for doc in scan_result.docs:
         rec = doc.record
@@ -145,6 +166,37 @@ def archive_done(
             result.skipped.append(
                 ArchiveSkipEntry(
                     path=rec.path, reason=t("engine.never_archive_policy", path=rec.path)
+                )
+            )
+            continue
+        candidates.append(doc)
+
+    # archive_refs.scope: repo の project は、sweep / promote / apply / release close と同じく
+    # 移す前に止め、repo 全体の参照を書き換え、移した後に検証する（看板・MCP も同じ守り）。
+    held_paths, held, plans = _guard_candidates(
+        candidates, config, ref_scope=None, family=True, failed=result.failed
+    )
+    if plans and not dry_run:
+        _snapshot(plans, candidates, config, held_paths)
+    held_by_path: dict[str, list[dict]] = {}
+    for item in held:
+        held_by_path.setdefault(os.path.normcase(os.path.abspath(item["path"])), []).append(item)
+
+    for doc in candidates:
+        rec = doc.record
+        if _is_held(rec, held_paths):
+            reasons = held_by_path.get(os.path.normcase(os.path.abspath(rec.path)), [])
+            reason_text = " / ".join(
+                t(
+                    "engine.held_line",
+                    message=item["message"],
+                    referrers=", ".join(item["referrers"]) or "-",
+                ).removeprefix("- ")
+                for item in reasons
+            ) or t("services_archive.skip_guard_failed")
+            result.skipped.append(
+                ArchiveSkipEntry(
+                    path=rec.path, reason=t("services_archive.skip_held", reasons=reason_text)
                 )
             )
             continue
@@ -180,10 +232,15 @@ def archive_done(
 
     # 親と子を同じ実行で移しても子の参照が新しい場所を向くよう、移し終えてから 1 回で書き換える。
     refs = move_refs.rewrite_refs_by_project(
-        ref_moves, config=config, batch_id=batch_id, dry_run=dry_run
+        ref_moves, config=config, batch_id=batch_id, dry_run=dry_run,
+        repo_scopes=_repo_scopes(plans),
     )
     result.ref_updates = [u.to_dict() for u in refs.updates]
     result.ref_failed = refs.failed
+    result.held = held
+    result.verify = (
+        _preview_verify(plans, ref_moves, config) if dry_run else _verify(plans, ref_moves, config)
+    )
     return result
 
 

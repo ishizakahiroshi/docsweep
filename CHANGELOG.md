@@ -32,6 +32,7 @@
 - MCP の `archive_done` に `paths` と `auto=True` を一緒に渡し、パスが全部弾かれたとき、全プロジェクトの完了・廃止分を移していたのを直した。何も移さず `errors` を返す。
 - `docsweep_policy: never_archive` の文書を、MCP の `archive_done` / `update_status`、Web の archive・一括 archive・ラベル変更、`triage --review` の「完了」「廃止」でも archive へ移さないようにした（`sweep` / `promote` / `apply` と同じ）。ラベルは変わり、移さなかった分は `skipped` に出る。
 - `release close` が `archive_refs.scope: repo` を見ていなかったのを直した。`sweep` と同じく、移す前に止める文書（`held`）を外し、repo 全体の参照を書き換え、移した後の検証（`verify`。dry-run では見込み）を返す。検証で問題が見つかったときの終了コードは 2。
+- Web UI の看板の archive（一括 archive・ラベル変更に続く archive を含む）と MCP の `archive_done` / `update_status` が `archive_refs.scope: repo` を見ていなかったのを直した。`sweep` と同じく、移す前に止める文書を移さず（`held` と、理由つきで `skipped` に出す）、repo 全体の参照を書き換え、移した後の検証（`verify`。dry-run では見込み）を返す。
 - frontmatter の 1 項目の書き換え（`due` / 状態 / `owner` など）が、入れ子の mapping やブロック文字列（`notes: |`）の中の同じ名前のキーを先に書き換え、トップレベルの値を変えていなかったのを直した。書き換えるのは字下げのないトップレベルの行だけにし、書いた後にトップレベルの値が新しい値にならないときは書かずに止める。
 - `migrate-frontmatter` が古い `status` を置き換えるとき、入れ子の `status:` を先に書き換えていたのを直した。トップレベルの `status` が無いときは書き換えずに飛ばす。
 - `workspace migrate-release-tracking` の適用が `.docsweep.yaml` を丸ごと書き直し、コメントを消していたのを直した。変えるキーの行だけを書き換え、コメント・並び・改行は残す。
