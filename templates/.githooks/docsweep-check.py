@@ -505,16 +505,57 @@ def _staged_entries() -> list[tuple[Path, str]]:
     return entries
 
 
-@functools.cache
+_BLOB_CACHE: dict[str, str | None] = {}
+
+
+def _load_blobs(blobs: list[str]) -> None:
+    """index の blob の中身を 1 本の ``git cat-file --batch`` でまとめて読み、控えておく。
+
+    ファイルごとに git を起こすと、大きな commit で hook が遅くなるため。読めなかった blob は
+    None として控える（呼び出し側は通さない）。
+    """
+    wanted = [blob for blob in dict.fromkeys(blobs) if blob not in _BLOB_CACHE]
+    if not wanted:
+        return
+    try:
+        proc = subprocess.run(
+            ["git", "cat-file", "--batch"],
+            input=("\n".join(wanted) + "\n").encode("ascii", errors="replace"),
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
+        )
+    except (FileNotFoundError, OSError):
+        proc = None
+    out = proc.stdout if proc is not None and proc.returncode == 0 else b""
+    pos = 0
+    for blob in wanted:
+        newline = out.find(b"\n", pos)
+        if newline == -1:
+            _BLOB_CACHE[blob] = None
+            continue
+        header = out[pos:newline].split()
+        pos = newline + 1
+        if len(header) != 3:  # "<id> missing" など
+            _BLOB_CACHE[blob] = None
+            continue
+        try:
+            size = int(header[2])
+        except ValueError:
+            _BLOB_CACHE[blob] = None
+            pos = len(out)
+            continue
+        content = out[pos:pos + size]
+        pos += size + 1  # 中身の後ろの改行
+        if header[1] != b"blob" or len(content) != size:
+            _BLOB_CACHE[blob] = None
+            continue
+        _BLOB_CACHE[blob] = content.decode("utf-8", errors="replace")
+
+
 def _blob_text(blob: str) -> str | None:
     """index の blob の中身（作業ツリーではなく commit される中身）。読めなければ None。"""
-    try:
-        raw = subprocess.check_output(
-            ["git", "cat-file", "blob", blob], stderr=subprocess.DEVNULL
-        )
-    except (subprocess.CalledProcessError, FileNotFoundError, OSError):
-        return None
-    return raw.decode("utf-8", errors="replace")
+    if blob not in _BLOB_CACHE:
+        _load_blobs([blob])
+    return _BLOB_CACHE.get(blob)
 
 
 def _staged_md_files() -> list[tuple[Path, str]]:
@@ -746,6 +787,8 @@ def _check_staged_privacy() -> tuple[list[str], list[str]]:
 
     errors: list[str] = []
     warnings: list[str] = []
+    if secret_policy != "off" and os.environ.get("DOCSWEEP_ALLOW_SENSITIVE") != "1":
+        _load_blobs([blob for _rel, blob in staged])
     for rel, blob in staged:
         candidate = (root / rel).resolve()
         try:
@@ -796,6 +839,7 @@ def main(argv: list[str] | None = None) -> int:
         secret_warnings.extend(privacy_warnings)
     if not targets and not all_errors and not secret_warnings:
         return 0
+    _load_blobs([blob for _p, blob in targets if blob is not None])
     for p, blob in targets:
         if blob is None:
             all_errors.extend(_check_one(p, format_warnings))

@@ -202,6 +202,51 @@ def _load_hook_module():
     return module
 
 
+def test_staged_blobs_are_read_with_one_git_process(tmp_path, monkeypatch):
+    repo = Repo(tmp_path)
+    repo.write(".docsweep.yaml", "work_policy: shared\n")
+    for i in range(6):
+        repo.write(f"src/file_{i}.txt", f"synthetic content {i}\n")
+        repo.write(f"docs/plan_{i}.md", VALID)
+    repo.write("src/leak.txt", f"key: {_token()}\n")
+    repo.git("add", "-A")
+
+    module = _load_hook_module()
+    for key, value in repo.env.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.chdir(repo.path)
+    cat_file_calls: list[list[str]] = []
+    real_run, real_check_output = subprocess.run, subprocess.check_output
+
+    def _record(argv):
+        if isinstance(argv, (list, tuple)) and "cat-file" in argv:
+            cat_file_calls.append(list(argv))
+
+    def run(argv, *args, **kwargs):
+        _record(argv)
+        return real_run(argv, *args, **kwargs)
+
+    def check_output(argv, *args, **kwargs):
+        _record(argv)
+        return real_check_output(argv, *args, **kwargs)
+
+    monkeypatch.setattr(module.subprocess, "run", run)
+    monkeypatch.setattr(module.subprocess, "check_output", check_output)
+
+    code = module.main([])
+
+    assert code == 1  # 秘密の入ったファイルは止まる
+    assert len(cat_file_calls) == 1, cat_file_calls
+
+
+def test_unreadable_blob_is_not_passed(tmp_path, monkeypatch):
+    repo = Repo(tmp_path)
+    module = _load_hook_module()
+    monkeypatch.chdir(repo.path)
+
+    assert module._blob_text("0" * 40) is None
+
+
 def test_fallback_parser_drops_trailing_comments(monkeypatch):
     module = _load_hook_module()
     monkeypatch.setitem(sys.modules, "yaml", None)  # PyYAML の無い環境

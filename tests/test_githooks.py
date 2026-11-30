@@ -534,7 +534,11 @@ def test_hook_checks_staged_markdown_with_non_ascii_name(tmp_path: Path):
         "---\ntype: plan\nstatus: notavalue\n---\n# [計画] x\n", encoding="utf-8"
     )
     git("add", "--", p.name)
-    env = dict(base_env, DOCSWEEP_LANG="ja")
+    # hook は ~/.docsweep/config.yaml も読むので、開発者の実際の設定を読ませない。
+    home = tmp_path / ".synthetic-home"
+    home.mkdir()
+    env = dict(base_env, DOCSWEEP_LANG="ja", HOME=str(home), USERPROFILE=str(home))
+    env.pop("DOCSWEEP_ALLOW_SENSITIVE", None)
     r = subprocess.run(
         [sys.executable, str(HOOK)], cwd=tmp_path, env=env,
         capture_output=True, text=True, encoding="utf-8",
