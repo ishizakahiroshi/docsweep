@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "49ae785f49313258313dd249d694f089f4b794c0",
+    "commit": "247916c58b4019b4a8234a1f593c00ce46a3abf0",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 423,
-    "analyzed": 279,
+    "discovered": 424,
+    "analyzed": 280,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 135,
@@ -7429,6 +7429,35 @@
         "summary": {
           "state": "value",
           "value": "frontmatter と H1 の書き換えの正しさ（字下げ 0 の行だけを書き換える・BOM・状態ラベルの末尾一致・"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_githook_staged_content.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "配布する pre-commit hook とインストーラの正しさ。"
         },
         "authentication": {
           "state": "not_configured"

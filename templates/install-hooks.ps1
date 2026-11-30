@@ -1,15 +1,19 @@
 # docsweep pre-commit hook の opt-in 配置スクリプト（Windows PowerShell 用）。
 #
 # 何をするか:
-#   templates/.githooks/docsweep-check.py を .git/hooks/pre-commit にコピーする。
-#   hook が読む文言辞書 docsweep-check.i18n.json も同じ .git/hooks/ へコピーする。
+#   templates/.githooks/docsweep-check.py を git が読む hooks フォルダの pre-commit にコピーする
+#   （git rev-parse --git-path hooks。linked worktree でも共通の hooks フォルダになる）。
+#   hook が読む文言辞書 docsweep-check.i18n.json も同じフォルダへコピーする。
 #   docsweep を入れていないリポでも動くスタンドアロン hook。
+#
+#   core.hooksPath を設定済みのリポでは、git はそのフォルダの hook だけを動かす。そこにある
+#   既存の hook を上書きしないよう、置かずに止まり、既存の hook から呼ぶ方法を案内する。
 #
 # 使い方（リポルートで実行）:
 #   pwsh templates/install-hooks.ps1
 #
 # 取り消したい場合:
-#   Remove-Item .git/hooks/pre-commit, .git/hooks/docsweep-check.i18n.json
+#   $h = git rev-parse --git-path hooks; Remove-Item "$h/pre-commit", "$h/docsweep-check.i18n.json"
 
 $ErrorActionPreference = "Stop"
 
@@ -23,6 +27,10 @@ try {
     Write-Error "git リポジトリ内で実行してください"
     exit 1
 }
+if (-not $gitDir) {
+    Write-Error "git リポジトリ内で実行してください"
+    exit 1
+}
 if (-not (Test-Path $src)) {
     Write-Error "$src が見つかりません"
     exit 1
@@ -32,7 +40,23 @@ if (-not (Test-Path $i18nSrc)) {
     exit 1
 }
 
-$hooksDir = Join-Path $gitDir "hooks"
+$hooksPath = $null
+try {
+    $hooksPath = (git config --get core.hooksPath 2>$null)
+} catch {
+    $hooksPath = $null
+}
+if ($hooksPath) {
+    $hooksPath = "$hooksPath".Trim()
+}
+if ($hooksPath) {
+    [Console]::Error.WriteLine("error: このリポジトリは core.hooksPath（$hooksPath）を設定済みです。git はそのフォルダの hook だけを動かすので、ここには置きません。")
+    [Console]::Error.WriteLine("  $src と $i18nSrc をそのフォルダへコピーし、そのフォルダの pre-commit から次の 1 行で呼んでください:")
+    [Console]::Error.WriteLine("    python3 `"$hooksPath/docsweep-check.py`" || exit 1")
+    exit 1
+}
+
+$hooksDir = (git rev-parse --git-path hooks).Trim()
 if (-not (Test-Path $hooksDir)) {
     New-Item -ItemType Directory -Path $hooksDir | Out-Null
 }
