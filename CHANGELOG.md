@@ -42,6 +42,8 @@
 - `eject` が CRLF の `CLAUDE.md` / `AGENTS.md` を LF に書き換えていたのを直した。
 - `install-hooks.sh` / `install-hooks.ps1` が、linked worktree では git が読まない場所に hook を置き、「配置しました」と出していたのを直した（`git rev-parse --git-path hooks` へ置く）。`core.hooksPath` を設定済みのリポジトリでは置かずに止まり、そのフォルダの hook から呼ぶ方法を出す。
 - hook の `related` のファイル名探索が、親と祖父のフォルダ全体（repo の外を含む）を探し、存在しない参照を見逃していたのを直した。参照元のフォルダと、repo の root までの祖先の直下と `archive/` に限り、名前に glob の文字があってもその名前そのものを探す。
+- Web UI の Scan roots の追加・削除が、`docsweep init` の書く `roots:`（字下げの無いリスト）で 500 になり、末尾に改行の無い `config.yaml` では外した root を残したまま「保存した」と返していたのを直した。書く前に読み直し、`roots` が画面の一覧と一致しないときは保存せずに警告を返す。
+- 作業 queue を junction / symlink で外へ出したプロジェクトの文書に、Web UI と MCP から期日・snooze・pin などを書くとき、看板が読むのとは別の場所（スキャンルート）の `state.json` に書いていたのを直した。scan と同じく、queue を宣言したリポジトリの `state.json` に書く。
 
 ### Changed
 

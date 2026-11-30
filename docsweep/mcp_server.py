@@ -30,6 +30,7 @@ from .inject import eject_global as do_eject_global
 from .inject import inject as do_inject
 from .inject import inject_global as do_inject_global
 from .reports import build_triage, render_summary
+from .scan import detect_project_for_path
 from .security import PathScopeError, resolve_writable_md
 from .services.archive import archive_done as svc_archive_done
 from .services.content import (
@@ -55,9 +56,19 @@ def _mtime_iso(mtime: float | None) -> str | None:
 def _project_root_for(abs_path: Path, config: Config) -> Path:
     """書き込み対象から所属プロジェクト境界（``.docsweep/state.json`` の置き場）を辿る。
 
-    最寄りの祖先で ``config.project_markers`` のどれかを持つディレクトリ。見つからなければ
-    スキャンルートを返す（state.json はスキャンルートに置かれる）。
+    scan と同じ判定（``detect_project_for_path``）を先に使う。work_dir を junction /
+    symlink で外へ出した queue の文書を宣言元のリポジトリへ引き戻し、看板が読む
+    state.json と同じ場所に書く。
+
+    スキャンルートの外のときだけ、従来の判定（最寄りの祖先で ``config.project_markers``
+    のどれかを持つディレクトリ。見つからなければスキャンルート）に戻る。
     """
+    try:
+        detected = detect_project_for_path(abs_path, config)
+    except (OSError, ValueError):
+        detected = None
+    if detected is not None:
+        return detected
     cur = abs_path.parent
     while True:
         for marker in config.project_markers:

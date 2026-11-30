@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "247916c58b4019b4a8234a1f593c00ce46a3abf0",
+    "commit": "68101ae000658f86c5e25321670b4b2aa963c2d2",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 424,
-    "analyzed": 280,
+    "discovered": 426,
+    "analyzed": 282,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 135,
@@ -7190,6 +7190,35 @@
       "unresolved": []
     },
     {
+      "path": "tests/test_declared_path_no_remote_stat.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "plan の「変更予定ファイル」に書かれた UNC・デバイスパスへ繋がないことのテスト。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
       "path": "tests/test_detect.py",
       "adapter": "python",
       "status": "analyzed",
@@ -9553,6 +9582,35 @@
         "summary": {
           "state": "value",
           "value": "Web UI の状態を変える要求は、Cookie だけでは通さず、別の origin からも通さない。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_web_mcp_roots_write_and_project_root.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "Web の Scan roots 書き換えと、Web / MCP の書き込みが使う project 判定の回帰。"
         },
         "authentication": {
           "state": "not_configured"
