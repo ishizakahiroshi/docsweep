@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -28,21 +29,44 @@ def _find_block(text: str) -> tuple[int, int] | None:
     return spans[0] if spans else None
 
 
-def _find_all_blocks(text: str) -> list[tuple[int, int]]:
-    """管理ブロック（START..END）を全て列挙する。"""
+# 行全体がマーカーの行だけを数える（行末の空白と CR は許す）。本文やコードスパンの中に
+# マーカーの文字列を書いても、ブロックの境界として拾わない。
+_MARKER_LINE_RE = re.compile(
+    r"^(" + re.escape(MARK_START) + r"|" + re.escape(MARK_END) + r")[ \t]*(?=\r?$)",
+    re.MULTILINE,
+)
+
+
+def _scan_blocks(text: str) -> list[tuple[int, int]] | None:
+    """管理ブロック（START 行..END 行）を全て列挙する。
+
+    開始と終了の行が順に対になっていない（開始が続く・終了が先に来る・閉じていない）ときは
+    None を返す。どこまでが管理ブロックか決められないので、呼び出し側は書き換えない。
+    """
     spans: list[tuple[int, int]] = []
-    i = 0
-    while True:
-        start = text.find(MARK_START, i)
-        if start == -1:
-            break
-        end_marker = text.find(MARK_END, start + len(MARK_START))
-        if end_marker == -1:
-            break
-        end = end_marker + len(MARK_END)
-        spans.append((start, end))
-        i = end
+    open_at: int | None = None
+    for match in _MARKER_LINE_RE.finditer(text):
+        if match.group(1) == MARK_START:
+            if open_at is not None:
+                return None
+            open_at = match.start()
+        else:
+            if open_at is None:
+                return None
+            spans.append((open_at, match.start() + len(MARK_END)))
+            open_at = None
+    if open_at is not None:
+        return None
     return spans
+
+
+def _find_all_blocks(text: str) -> list[tuple[int, int]]:
+    """管理ブロックを全て列挙する。対が崩れているときは空（書き換える側は ``_scan_blocks``）。"""
+    return _scan_blocks(text) or []
+
+
+def _normalize_newlines(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _inner_of(text: str, span: tuple[int, int]) -> str:
@@ -81,27 +105,33 @@ def _strip_managed_blocks(
     """
     if not path.is_file():
         return False
+    # inject と同じく改行を変換せずに読み、ブロックの外のバイトを変えない。
     try:
-        text = path.read_text(encoding="utf-8")
+        with path.open("r", encoding="utf-8", newline="") as handle:
+            text = handle.read()
     except UnicodeDecodeError as exc:
         result.warnings.append(t("inject.strip_not_utf8", name=path.name, reason=exc.reason))
         if decode_failures is not None:
             decode_failures.append(path.name)
         return False
-    spans = _find_all_blocks(text)
+    spans = _scan_blocks(text)
+    if spans is None:
+        result.warnings.append(t("inject.markers_unpaired", name=path.name))
+        return False
     if not spans:
         return False
-    if prev_hash and _block_hash(_inner_of(text, spans[0])) != prev_hash:
+    newline = "\r\n" if "\r\n" in text else "\n"
+    if prev_hash and _block_hash(_normalize_newlines(_inner_of(text, spans[0]))) != prev_hash:
         result.warnings.append(t("inject.hand_edit_detected", name=path.name))
         if not dry_run:
-            _private_backup(path, text.encode("utf-8"))
+            _private_backup(path, path.read_bytes())
     new_text = text
     for span in reversed(spans):
-        before = new_text[:span[0]].rstrip("\n")
-        after = new_text[span[1]:].lstrip("\n")
-        new_text = before + ("\n\n" if before and after else "") + after
-    new_text = new_text.rstrip("\n")
-    new_text = new_text + "\n" if new_text else ""
+        before = new_text[:span[0]].rstrip("\r\n")
+        after = new_text[span[1]:].lstrip("\r\n")
+        new_text = before + (newline * 2 if before and after else "") + after
+    new_text = new_text.rstrip("\r\n")
+    new_text = new_text + newline if new_text else ""
     if not dry_run:
         write_atomic(path, new_text, encoding="utf-8")
     return True

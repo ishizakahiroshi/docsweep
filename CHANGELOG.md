@@ -18,6 +18,7 @@
 - プロジェクトの `.docsweep.yaml` の `release_tracking.tag_pattern` は、プリセット名（`semver` / `semver_no_v` / `semver_optional_v`）だけを受けるようにした。独自の正規表現は `~/.docsweep/config.yaml` でだけ書ける。
 - Web UI の状態を変える要求（POST など）を、Cookie の token だけでは通さないようにした。ヘッダ `X-Docsweep-Token` か form / query の token が要る。看板の画面は今までどおり動く。
 - Web UI の状態を変える要求が、別の origin のページ（同じ 127.0.0.1 の別ポートを含む）から来たと分かるときは 403 にした。
+- `inject` / `eject` が、プロジェクトの外を指す（または先の無い）symlink の `CLAUDE.md` / `AGENTS.md` を読み書きしないようにした。警告を出して飛ばす。
 ### Fixed
 
 - `promote` と `apply --action promote|discard` が、archive 先を拒まれた文書のラベルを書き換えたままにしないようにした（移送先の確かめをラベルの書き換えより先に行う）。
@@ -33,6 +34,9 @@
 - `workspace migrate-release-tracking` の適用が `.docsweep.yaml` を丸ごと書き直し、コメントを消していたのを直した。変えるキーの行だけを書き換え、コメント・並び・改行は残す。
 - 状態の書き換え（Web・MCP の `update_status`・`promote` / `discard`・ラベル変更・`undo`）が、BOM 付きで frontmatter の無い文書の 1 行目の H1 を見つけられず、失敗するか 2 つ目の H1 を書き換えていたのを直した。
 - `[Not Done]` `[Partially done]` `[未 完了]` のような否定・部分完了のラベルを「完了」と読み、`sweep` で archive へ移していたのを直した。
+- `inject` が、`AGENTS.md` を `CLAUDE.md` への symlink にしている（または逆の）とき、link を通常のファイルに置き換えて 2 つのファイルを分かれさせていたのを直した。link はそのままにし、実体へ 1 回だけ書く。
+- 管理ブロックの開始・終了は、行全体がマーカーの行だけを数えるようにした。本文にマーカーの文字列を書くと、`inject` / `eject` がそこから本物のブロックの終わりまでの本文を消していた。開始と終了の行が対にならないときは、書き換えずに警告する。
+- `eject` が CRLF の `CLAUDE.md` / `AGENTS.md` を LF に書き換えていたのを直した。
 
 ### Changed
 
