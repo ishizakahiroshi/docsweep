@@ -18,6 +18,7 @@ import sys
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 
 from ..atomic import write_atomic
@@ -30,9 +31,10 @@ from .agent_claude import _agent_uses_central
 from .agent_codex import _warn_if_shadowed, resolve_global_target
 from .blocks import (
     _block_hash,
-    _find_all_blocks,
     _inner_of,
+    _normalize_newlines,
     _private_backup,
+    _scan_blocks,
     _strip_managed_blocks,
     _wrap,
 )
@@ -469,11 +471,53 @@ def _now() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
+def _project_file(project_dir: Path, name: str, result: Any) -> Path | None:
+    """プロジェクトの注入先 ``name`` の、読み書きしてよい実体のパスを返す。
+
+    symlink はプロジェクトの中の Markdown の通常ファイルを指すときだけ、その実体を返す
+    （link 自体は置き換えない）。外を指す・先が無い link は読まず書かず、警告して None を返す。
+    git の管理フォルダ（``.git``）の中や、Markdown でないファイルを指す link も同じく読まず
+    書かない（管理ブロックを足すと git の設定などが壊れる）。
+    ``project_dir`` は resolve 済みであること。
+    """
+    path = project_dir / name
+    try:
+        real = path.resolve()
+    except (OSError, RuntimeError):
+        result.warnings.append(t("inject.link_outside_skipped", name=name))
+        return None
+    try:
+        rel = real.relative_to(project_dir)
+    except ValueError:
+        result.warnings.append(t("inject.link_outside_skipped", name=name))
+        return None
+    if path.is_symlink():
+        if not real.is_file():
+            result.warnings.append(t("inject.link_outside_skipped", name=name))
+            return None
+        in_git_dir = any(part.casefold() == ".git" for part in rel.parts)
+        if in_git_dir or real.suffix.casefold() != ".md":
+            result.warnings.append(t("inject.link_target_skipped", name=name))
+            return None
+        return real
+    return path
+
+
+def _same_file_key(path: Path) -> str:
+    return os.path.normcase(str(path.resolve()))
+
+
 def _write_managed_file(
-    path: Path, inner: str, manifest_entry: dict, result: InjectResult, *, dry_run: bool
+    path: Path,
+    inner: str,
+    manifest_entry: dict,
+    result: InjectResult,
+    *,
+    dry_run: bool,
+    name: str | None = None,
 ) -> None:
     raw_block = _wrap(inner)
-    rel = path.name
+    rel = name or path.name
     prev_hash = (manifest_entry.get("blocks") or {}).get(rel)
 
     if path.is_file():
@@ -488,10 +532,14 @@ def _write_managed_file(
             return
         newline = "\r\n" if "\r\n" in text else "\n"
         new_block = raw_block.replace("\n", newline)
-        spans = _find_all_blocks(text)
+        spans = _scan_blocks(text)
+        if spans is None:
+            # 開始・終了の行が対になっていない。どこまでが管理ブロックか決められないので書かない。
+            result.warnings.append(t("inject.markers_unpaired", name=rel))
+            return
         if spans:
             current_inner = _inner_of(text, spans[0])
-            current_hash = _block_hash(current_inner.replace("\r\n", "\n").replace("\r", "\n"))
+            current_hash = _block_hash(_normalize_newlines(current_inner))
             expected_hash = _block_hash(inner)
             # 手編集検出: 前回注入と現在の（先頭）ブロックが食い違うなら private backup を取る。
             if prev_hash and current_hash != prev_hash:
@@ -578,13 +626,24 @@ def inject(
         else:
             result.skipped.append(t("inject.yaml_kept"))
 
+    # 実体ごとに 1 回だけ書く。AGENTS.md を CLAUDE.md への symlink にしている（または逆）とき、
+    # 2 回目に同じ実体へポインタを書いて正本を消したり、link を通常ファイルに置き換えたりしない。
+    written_files: dict[str, str] = {}
     for target_name in targets:
         # CLAUDE.md は常に正本を書く。AGENTS.md は存在する場合のみ、CLAUDE.md を指すポインタを書く。
         path = project_dir / target_name
         if target_name != "CLAUDE.md" and not path.is_file():
             continue
+        real = _project_file(project_dir, target_name, result)
+        if real is None:
+            continue
+        same = written_files.get(_same_file_key(real))
+        if same is not None:
+            result.warnings.append(t("inject.same_file_skipped", name=target_name, target=same))
+            continue
+        written_files[_same_file_key(real)] = target_name
         inner = claude_inner if target_name == "CLAUDE.md" else pointer_inner
-        _write_managed_file(path, inner, entry, result, dry_run=dry_run)
+        _write_managed_file(real, inner, entry, result, dry_run=dry_run, name=target_name)
 
     entry["ts"] = _now()
     manifest["projects"][key] = entry
@@ -680,11 +739,22 @@ def eject(project_dir: Path, *, purge: bool = False, dry_run: bool = False) -> E
     # UTF-8 として読めなかったファイル名。警告の文言（表示言語で変わる）では判定しない。
     decode_failures: list[str] = []
 
+    handled_files: dict[str, str] = {}
     for fname in list((entry.get("blocks") or {}).keys()) or list(DEFAULT_TARGETS):
         path = project_dir / fname
+        if not path.is_symlink() and not path.exists():
+            continue
+        real = _project_file(project_dir, fname, result)
+        if real is None:
+            continue
+        same = handled_files.get(_same_file_key(real))
+        if same is not None:
+            result.warnings.append(t("inject.same_file_skipped", name=fname, target=same))
+            continue
+        handled_files[_same_file_key(real)] = fname
         prev_hash = (entry.get("blocks") or {}).get(fname)
         if _strip_managed_blocks(
-            path, prev_hash, result, dry_run=dry_run, decode_failures=decode_failures
+            real, prev_hash, result, dry_run=dry_run, decode_failures=decode_failures
         ):
             result.removed.append(fname)
 

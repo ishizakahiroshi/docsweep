@@ -6,8 +6,9 @@ archive（sweep / promote / apply / release close / Web）と ``docsweep mv`` �
 かけるたびに「台帳のwork_pathが現在pathと異なります」が出ていた。すでにずれた台帳は
 ``provenance check --fix-work-path`` で直す。
 
-台帳はテスト用の場所（tmp_path 配下）だけを使う。global 設定は conftest が実在しない
-tmp のパスへ向けているので、provenance は project の ``.docsweep.yaml`` で有効にする。
+台帳はテスト用の場所（tmp_path 配下）だけを使う。global 設定は conftest が tmp のパスへ
+向けているので、provenance はその global 設定に書いて有効にする（project の
+``.docsweep.yaml`` だけでは有効にできない）。
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from pathlib import Path
 
 import pytest
 
+from docsweep import config as config_module
 from docsweep import provenance
 from docsweep.cli import main
 from docsweep.config import load_config
@@ -56,6 +58,16 @@ def _directory_link(link: Path, target: Path, kind: str) -> None:
         pytest.skip("directory symlink creation is unavailable")
 
 
+def _provenance_yaml(ledger: Path) -> str:
+    return (
+        "provenance:\n"
+        "  enabled: true\n"
+        "  manager: docsweep\n"
+        f'  ledger: "{ledger.as_posix()}"\n'
+        "  actor_key: tester\n"
+    )
+
+
 def _project(
     base: Path, *, linked_to: Path | None = None, link_kind: str = "junction", git: bool = False
 ) -> tuple[Path, Path]:
@@ -67,14 +79,13 @@ def _project(
     else:
         (project / ".git").mkdir()
     ledger = base / "home" / "provenance" / "ai-executions.csv"
-    (project / ".docsweep.yaml").write_text(
-        "provenance:\n"
-        "  enabled: true\n"
-        "  manager: docsweep\n"
-        f'  ledger: "{ledger.as_posix()}"\n'
-        "  actor_key: tester\n",
-        encoding="utf-8",
-    )
+    # provenance は利用者の global config でだけ有効にできる（project の層だけでは有効に
+    # ならない）。conftest が global config を tmp の場所へ向けているので、そこへ書く。
+    global_yaml = _provenance_yaml(ledger)
+    if linked_to is not None and link_kind == "symlink":
+        # symlink の queue は、利用者が global config で行き先を宣言したときだけ信じる（junction は不要）。
+        global_yaml += f"trusted_queue_dirs: ['{linked_to.as_posix()}']\n"
+    config_module.GLOBAL_CONFIG_PATH.write_text(global_yaml, encoding="utf-8")
     queue = project / "docs" / "local"
     if linked_to is None:
         queue.mkdir(parents=True)
@@ -240,7 +251,10 @@ def test_mv_and_undo_move_the_work_path(
     _track(kept, project, cfg)
     before = _rows(cfg)
     global_path = tmp_path / "global.yaml"
-    global_path.write_text(f'roots: ["{tmp_path.as_posix()}"]\n', encoding="utf-8")
+    global_path.write_text(
+        f'roots: ["{tmp_path.as_posix()}"]\n' + _provenance_yaml(cfg.provenance_ledger),
+        encoding="utf-8",
+    )
     monkeypatch.chdir(project)
 
     code = main(
@@ -324,7 +338,7 @@ def test_move_succeeds_without_a_ledger(tmp_path: Path, capsys) -> None:
     assert result.failed == []
     assert (queue / "archive" / "plan_moved.md").is_file()
     assert not cfg.provenance_ledger.exists()
-    assert not list(cfg.provenance_ledger.parent.glob("*.lock"))
+    assert not list(cfg.provenance_ledger.parent.glob("*lock"))
     assert "--fix-work-path" not in capsys.readouterr().err
 
 
@@ -351,7 +365,7 @@ def test_ledger_write_failure_does_not_fail_the_move(
     assert result.failed == []
     assert archived.is_file() and not moved.exists()
     assert cfg.provenance_ledger.read_bytes() == before_bytes
-    assert not list(cfg.provenance_ledger.parent.glob("*.lock"))
+    assert not list(cfg.provenance_ledger.parent.glob("*lock"))
     err = capsys.readouterr().err
     assert "synthetic ledger write failure" in err
     assert "--fix-work-path" in err

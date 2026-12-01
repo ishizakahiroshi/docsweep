@@ -54,6 +54,29 @@ def cmd_release_close(args: argparse.Namespace) -> int:
                     count=len(payload.get(key) or []),
                 )
             )
+        # archive_refs.scope: repo の project で止めた文書と、移した後の検証（sweep と同じ文言）。
+        from .write import _print_verify
+
+        for item in result.held:
+            print(
+                t(
+                    "cli_write.held",
+                    path=item["path"],
+                    message=item["message"],
+                    referrers=", ".join(item["referrers"]) or "-",
+                )
+            )
+        if result.verify is not None:
+            if result.verify.get("ok", True):
+                print(
+                    t(
+                        "cli_write.verify_ok_preview"
+                        if result.verify.get("preview")
+                        else "cli_write.verify_ok"
+                    )
+                )
+            else:
+                _print_verify(result.verify)
 
     if not result.dry_run and result.moved and config.roots:
         from ...aggregate_index import write_index
@@ -62,11 +85,13 @@ def cmd_release_close(args: argparse.Namespace) -> int:
 
     # A missing/unrecognized tag is a fail-closed result even in dry-run.  The
     # structured payload is still printed so callers can repair the inputs.
+    verify = payload.get("verify")
     return (
         2
         if payload.get("tag_missing")
         or payload.get("failed")
         or payload.get("collision")
+        or (verify and not verify.get("ok", True))
         else 0
     )
 

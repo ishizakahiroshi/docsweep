@@ -16,7 +16,6 @@ from .archive import _now_iso, append_move_log, archive_file, new_batch_id
 from .atomic import ConflictError, write_atomic
 from .config import (
     Config,
-    archive_dir_for_project,
     archive_layout_for_project,
     archive_partition_for_project,
     archive_route_for_project,
@@ -28,6 +27,7 @@ from . import archive_guard, move_refs
 from .detect import _H1_LABEL_RE, _H1_RE, mask_code_fences
 from .i18n import t
 from .models import Action, Flag, FileRecord, MoveLogEntry
+from .queue_trust import trusted_queue_target
 from .release import (
     ReleaseTrackingError,
     release_bucket_for_record,
@@ -634,12 +634,15 @@ def promote_state(
             # 下見が「移送できる」と予告した文書を本実行が拒否し、予告と結果が食い違う
             # （2026-09-11 実測: 予告 9 件に対し実移送 7 件。pending 種別は done へ遷移できない）。
             validate_state_transition(rec.type, to_state)
+            # 移送先の検査はラベルを書き換える前に行う（移送先が拒まれた文書のラベルを
+            # 変えたままにしない。変えたラベルは記録されず undo で戻せない）。
+            archive_dir = _archive_dir_for(doc, config)
             status_change: UpdateStatusResult | None = (
                 None if dry_run else _update_doc_state(doc, to_state, config)
             )
             dst = archive_file(
                 src=Path(rec.path), project_dir=project_dir,
-                archive_dir=_archive_dir_for(doc, config), root=root,
+                archive_dir=archive_dir, root=root,
                 project=rec.project, status=to_state, op="promote", dry_run=dry_run,
                 batch_id=batch_id,
             )
@@ -765,15 +768,84 @@ def _root_is_queue(project_root: Path, config: Config) -> str | None:
     return work_dir
 
 
+def _check_project_archive_dir(project_dir: Path, archive_dir: str, config: Config) -> None:
+    """project 由来の archive 先が、その project（か作業 queue の実体）の中かを確かめる。
+
+    project の .docsweep.yaml は clone した他人のものでありうる。絶対パス・ドライブ付き・
+    ``~``・``..`` での脱出と、commit されたリンクで外へ出る形を ValueError にする（呼び出し側は
+    その文書だけを failed にする）。queue を junction / symlink で外へ出す既存の使い方は残すが、
+    その実体を足すのは、利用者が作った link と言えるとき（junction か、global config の
+    ``trusted_queue_dirs`` で宣言した先への git に追跡されていない symlink で、ルート・ホーム・
+    project・スキャンルートやその祖先を指していない）だけにする（:mod:`docsweep.queue_trust`）。
+    """
+    error = ValueError(t("engine.project_archive_dir_outside", archive_dir=archive_dir))
+    try:
+        resolve_work_dir(project_dir, archive_dir)
+    except ValueError as exc:
+        raise error from exc
+    try:
+        dest = (project_dir / archive_dir).resolve()
+    except (OSError, RuntimeError) as exc:
+        raise error from exc
+    if not any(dest == base or dest.is_relative_to(base) for base in _project_bases(project_dir, config)):
+        raise error
+
+
+def _project_bases(project_dir: Path, config: Config) -> list[Path]:
+    """project の中として書いてよい場所（project の実体と、信じてよい queue の実体）。"""
+    try:
+        bases = [project_dir.resolve()]
+    except (OSError, RuntimeError):
+        return []
+    try:
+        work_dir = project_work_settings(project_dir, config)[0]
+        queue_real = trusted_queue_target(
+            project_dir, resolve_work_dir(project_dir, work_dir), config
+        )
+    except (OSError, ValueError):
+        queue_real = None
+    if queue_real is not None:
+        bases.append(queue_real)
+    return bases
+
+
+def _check_doc_source(doc: ScannedDoc, project_dir: Path, config: Config) -> None:
+    """移す文書そのものが、スキャンルート・project・信じてよい queue の実体の中かを確かめる。
+
+    scan は project の queue の link の中へ降りるので、信じない link の先の文書も拾う。
+    拾った文書を表示するのはよいが、そこから動かす（元の場所から消す）ことはしない。
+    """
+    try:
+        src = Path(doc.record.path).resolve()
+    except (OSError, RuntimeError) as exc:
+        raise ValueError(t("engine.doc_source_outside", path=doc.record.path)) from exc
+    bases = _project_bases(project_dir, config)
+    for root in config.roots:
+        try:
+            bases.append(Path(root).resolve())
+        except (OSError, RuntimeError):
+            continue
+    if not any(src == base or src.is_relative_to(base) for base in bases):
+        raise ValueError(t("engine.doc_source_outside", path=doc.record.path))
+
+
 def _archive_dir_for(doc: ScannedDoc, config: Config) -> str:
     project_dir = Path(doc.record.project_root)
+    _check_doc_source(doc, project_dir, config)
     if doc.type_def and doc.type_def.archive_dir:
         archive_dir = doc.type_def.archive_dir
+        # types: を project の .docsweep.yaml で書いたときは、その archive_dir も project の中に限る。
+        if config.types_from_project:
+            _check_project_archive_dir(project_dir, archive_dir, config)
     else:
         # sweep / promote は複数プロジェクト横断で動くため、起動時に読んだ単一 config ではなく
         # 対象プロジェクト自身の .docsweep.yaml（あれば）を優先する。これにより cwd や
         # --project-dir フラグに依存せず、どこから実行しても各プロジェクトの設定が効く。
-        archive_dir = archive_dir_for_project(project_dir, config)
+        route = archive_route_for_project(project_dir, config)
+        archive_dir = route.archive_dir
+        # 利用者自身の global config に書いた archive_dir だけは project の外（絶対パス）を許す。
+        if not (route.source == "explicit_global" and config.archive_dir_from_global):
+            _check_project_archive_dir(project_dir, archive_dir, config)
 
     subdir = None
     if archive_layout_for_project(config, project_dir) == "mirror":
@@ -969,6 +1041,8 @@ def apply_action(
         st = sm.by_key(target_key)
         if st:
             _check_doc_state(doc, target_key, allow_type_override=allow_type_override)
+        # 移送先の検査はラベルを書き換える前に行う（拒まれた文書のラベルを変えたままにしない）。
+        archive_dir = _archive_dir_for(doc, config)
         status_change: UpdateStatusResult | None = None
         if st and not dry_run:
             # ラベルを書き換えられない（H1 が無い/読めない）まま移送すると、配置と
@@ -978,7 +1052,7 @@ def apply_action(
             )
         batch = None if dry_run else (batch_id or new_batch_id())
         dst = archive_file(
-            src=path, project_dir=project_dir, archive_dir=_archive_dir_for(doc, config),
+            src=path, project_dir=project_dir, archive_dir=archive_dir,
             root=root, project=rec.project, status=target_key, op=action, dry_run=dry_run,
             batch_id=batch,
         )
@@ -1061,6 +1135,9 @@ def relabel_file(path: Path, new_label: str, config: Config) -> bool:
         text = path.open("r", encoding="utf-8", newline="").read()
     except UnicodeDecodeError:
         return False
+    # BOM 付きの文書でも 1 行目の H1 を見つけられるよう、BOM を外して探し、書くときに付け直す。
+    bom = "﻿" if text.startswith("﻿") else ""
+    text = text[len(bom):]
     # マスクは長さを保つので、マスク版で得た start/end を原文 text にそのまま使える。
     m = _H1_RE.search(mask_code_fences(text))
     if not m:
@@ -1073,7 +1150,7 @@ def relabel_file(path: Path, new_label: str, config: Config) -> bool:
     title = lm.group(2).strip() if lm else h1
     new_h1 = f"# {new_label} {title}".rstrip()
     # 元の改行コードを保ったまま H1 行だけ差し替える（OS 依存の CRLF 変換を避ける）。
-    new_text = text[: m.start()] + new_h1 + cr + text[m.end():]
+    new_text = bom + text[: m.start()] + new_h1 + cr + text[m.end():]
     # atomic.py 冒頭の宣言「全ての書き込み API はこのヘルパ経由で MD を更新する」に沿って
     # write_atomic 経由へ寄せる。これによりバックアップ・原子的差し替え（tmp → os.replace）が
     # 効き、Web UI 編集中の md を CLI/MCP 側から書き換える race が壊れにくくなる。

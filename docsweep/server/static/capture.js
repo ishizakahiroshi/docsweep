@@ -80,12 +80,23 @@
       body: JSON.stringify({ drafts: selected }),
     });
     if (!res.ok) {
+      // 途中で失敗しても、書けた分はサーバーが saved で返す。再実行で二重にしないよう見せる。
+      let partial = [];
+      try {
+        const body = await res.json();
+        if (body && Array.isArray(body.saved)) partial = body.saved;
+      } catch (_) { /* JSON でない応答は書けた分なしとして扱う */ }
+      if (partial.length) showSaved(partial);
       alert(MSG.saveFailed + res.status);
       return;
     }
     const data = await res.json();
+    showSaved(data.saved);
+  });
+
+  function showSaved(paths) {
     const area = document.getElementById("result-area");
     area.innerHTML = "<h3>" + escapeHtml(MSG.saved) + "</h3><ul>" +
-      data.saved.map(p => `<li>${escapeHtml(p)}</li>`).join("") + "</ul>";
-  });
+      paths.map(p => `<li>${escapeHtml(p)}</li>`).join("") + "</ul>";
+  }
 })();

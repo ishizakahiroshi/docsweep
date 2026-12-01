@@ -281,8 +281,10 @@ block-style で書かれた `related:`（次の行から `  - docs/local/plan_x.
 #### repo 全体の参照を直す（`archive_refs.scope: repo`）
 
 `docs/local` を git で追跡していて、`docs/local` の外（他の docs・html・json・コードの注釈）からも
-作業文書を参照している repo では、`.docsweep.yaml` に次を書くと、`sweep` / `promote` / `apply` が
-repo 全体の参照を直し、移すと困る文書を止め、移した後に検証します（1 回だけ試すなら `--ref-scope repo`）。
+作業文書を参照している repo では、`.docsweep.yaml` に次を書くと、`sweep` / `promote` / `apply` /
+`release close` と、Web UI の看板の archive（一括 archive・ラベル変更に続く archive を含む）・MCP の
+`archive_done` / `update_status` が、repo 全体の参照を直し、移すと困る文書を止め、移した後に検証します
+（1 回だけ試すなら CLI の `--ref-scope repo`）。看板と MCP では、止めた文書は `held` と `skipped`（理由つき）に出ます。
 
 ```yaml
 archive_refs:

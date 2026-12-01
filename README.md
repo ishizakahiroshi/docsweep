@@ -485,6 +485,19 @@ secret_policy: block       # high-confidence secret は拒否。warn / off も�
 Git ignore されていても設定済み queue を確認できます。秘密情報の警告や JSON / UI の表示には本文・値の一部を含めません。
 必要な場合だけ `--allow-sensitive` を明示してください。
 
+`work_dir` をプロジェクトの外のフォルダへ link でつなぐときは、Windows の junction ならそのまま使えます。
+symlink の先を `sweep` / `promote` / `undo` で信じるのは、その先を自分の `~/.docsweep/config.yaml` の
+`trusted_queue_dirs` に書いたときだけです（プロジェクトの `.docsweep.yaml` には書けません）。
+ファイルシステムのルート・ホーム・プロジェクト・スキャンルートや、それらの祖先を指す link は信じません。
+link の先がスキャンルートの外にあるとき、その文書を看板（Web UI）と MCP から開いて編集・ラベル変更
+できるのも、先を `trusted_queue_dirs` に書いたときだけです（junction でも書く必要があります）。
+
+```yaml
+# ~/.docsweep/config.yaml
+trusted_queue_dirs:
+  - ~/Drive/queues
+```
+
 初回は `python -m docsweep init` で既定設定を作り、各プロジェクトでは
 `python -m docsweep inject` の導線と `python -m docsweep new plan <topic>` を使います。
 
@@ -518,6 +531,10 @@ provenance:
   ledger: provenance/ai-executions.csv
   actor_key: your-key
 ```
+
+`enabled: true` と `manager: docsweep` は個人の `~/.docsweep/config.yaml` でだけ効きます。
+プロジェクトの `.docsweep.yaml` でできるのは、無効にすること・`manager: repo` への委譲・
+台帳の場所の変更（そのプロジェクトか `~/.docsweep` の中の `.csv` だけ）です。
 
 新規作成時は現在AIの取得可能なmetadataを明示します。exact model IDを取得できない場合は
 推測せず `unknown`、取得元は `unavailable` または実際の取得経路を指定します。

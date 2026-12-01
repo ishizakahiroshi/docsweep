@@ -1,7 +1,8 @@
 """MCP / Web の書き込み系で共有するパス境界チェック。
 
 不変条件（親 plan C6 と plan_v0.1.0 §8 / state-tag C3 の合成）:
-- スキャンルート配下のみ書き込み可（``realpath`` 解決後にスコープ境界を検証）
+- スキャンルート配下のみ書き込み可（``realpath`` 解決後にスコープ境界を検証）。例外は
+  ``config`` を渡したときの、利用者が ``trusted_queue_dirs`` に書いた先へつないだ queue の中だけ
 - ``..`` を含むパスは拒否（明示的に脱出を試みる入力を弾く）
 - ``.md`` ファイルのみ書き込み可（バイナリ拒否・設定ファイルは別系統）
 
@@ -17,7 +18,7 @@ import os
 from pathlib import Path
 
 from ..i18n import t
-from ..server.security import resolve_under_roots
+from ..server.security import resolve_in_declared_queue, resolve_under_roots
 
 
 class PathScopeError(PermissionError):
@@ -29,6 +30,7 @@ def resolve_writable_md(
     *,
     roots: list[Path],
     base_dir: Path | None = None,
+    config=None,
 ) -> Path:
     """``raw_path`` をスキャンルート配下の ``.md`` 絶対パスに解決する。
 
@@ -36,6 +38,9 @@ def resolve_writable_md(
         raw_path: 相対 or 絶対の文字列パス。
         roots: 書き込み許可するスキャンルート群（``config.roots``）。
         base_dir: ``raw_path`` が相対のとき結合する基点（既定 ``Path.cwd()``）。
+        config: 渡すと、スキャンルートの外でも、ルートの中の project が queue としてつないだ
+            先のうち ``~/.docsweep/config.yaml`` の ``trusted_queue_dirs`` に書いた先の
+            ``.md`` を許す（:func:`docsweep.server.security.resolve_in_declared_queue`）。
 
     Returns:
         ``realpath`` 解決後の絶対 ``Path``（ルート配下が保証される）。
@@ -59,6 +64,8 @@ def resolve_writable_md(
         p = (base / p)
 
     resolved = resolve_under_roots(str(p), roots)
+    if resolved is None and config is not None:
+        resolved = resolve_in_declared_queue(str(p), config)
     if resolved is None:
         # 詳細メッセージは出さない（root 一覧の漏洩を避ける・呼び出し側が必要に応じて足す）。
         raise PathScopeError(t("security_path.outside_roots", path=raw_path))

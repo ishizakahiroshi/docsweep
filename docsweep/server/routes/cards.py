@@ -19,6 +19,8 @@ from ...atomic import ConflictError
 from ...bulk_confirm import BulkConfirmRequired
 from ...bulk_confirm import require as bulk_require
 from ...i18n import t
+from ...queue_trust import declared_linked_queue_doc
+from ...scan import detect_project_for_path
 from ...services.archive import archive_done, undo_last_batch
 from ...services.content import ContentValidationError, update_content
 from ...services.due import DueParseError, update_due
@@ -31,14 +33,14 @@ from ...services.frontmatter import (
 )
 from ...services.status import StatusValidationError, UpdateStatusResult, update_status
 from ...state import set_pinned, set_snooze
-from ..security import check_token, resolve_under_roots
+from ..security import check_token, resolve_doc_path
 
 router = APIRouter()
 
 
 def _resolve(request: Request, raw_path: str) -> Path:
     cfg = request.app.state.docsweep.config
-    resolved = resolve_under_roots(raw_path, cfg.roots)
+    resolved = resolve_doc_path(raw_path, cfg)
     if resolved is None:
         raise HTTPException(status_code=403, detail=t("web.path_outside_roots"))
     if not resolved.is_file():
@@ -46,12 +48,28 @@ def _resolve(request: Request, raw_path: str) -> Path:
     return resolved
 
 
-def _project_root_for(path: Path, roots: list[Path]) -> Path:
+def _project_root_for(path: Path, config) -> Path:
     """書き込み対象 path から ``.docsweep/state.json`` を置くプロジェクト境界を辿る。
 
-    ``atomic._project_root_for`` と同じ判定だが、最終フォールバックを「スキャンルート」に
-    する（スキャンルートが見つかる限り state.json はそこに置けるため）。
+    scan と同じ判定（``detect_project_for_path``）を先に使う。work_dir を junction /
+    symlink で外へ出した queue の文書は、実体のフォルダから上へ辿ると別の場所に着くので、
+    宣言元のリポジトリへ引き戻す。看板は scan の ``project_root`` の state.json を読むので、
+    ここがずれると先送り回数・snooze・pin が画面に出ない。
+
+    スキャンルートの外にある、信じてよい queue（``trusted_queue_dirs`` の先）の文書は、その
+    queue を宣言した project にする。それ以外でスキャンルートの外のときだけ、従来の判定
+    （marker を上へ辿り、無ければスキャンルート）に戻る。
     """
+    roots = list(config.roots)
+    try:
+        detected = detect_project_for_path(path, config)
+    except (OSError, ValueError):
+        detected = None
+    if detected is not None:
+        return detected
+    linked = declared_linked_queue_doc(path, config)
+    if linked is not None:
+        return linked.project
     cur = path.parent.resolve()
     while True:
         for marker in (".docsweep.yaml", ".git", "pyproject.toml", "package.json"):
@@ -98,7 +116,7 @@ def post_status(
     check_token(request, token, status_code=403, detail=t("web.invalid_token"))
     resolved = _resolve(request, path)
     cfg = request.app.state.docsweep.config
-    project_root = _project_root_for(resolved, cfg.roots)
+    project_root = _project_root_for(resolved, cfg)
     expected = _parse_mtime(expected_mtime)
     file_type = _file_type(request, resolved.name)
     try:
@@ -140,7 +158,7 @@ def post_due(
     check_token(request, token, status_code=403, detail=t("web.invalid_token"))
     resolved = _resolve(request, path)
     cfg = request.app.state.docsweep.config
-    project_root = _project_root_for(resolved, cfg.roots)
+    project_root = _project_root_for(resolved, cfg)
     expected = _parse_mtime(expected_mtime)
     try:
         res = update_due(
@@ -214,7 +232,7 @@ def post_archive(
 def _try_resolve(request: Request, raw_path: str) -> tuple[Path | None, dict | None]:
     """スコープ境界チェック。OK で (Path, None)、NG で (None, failed-entry dict)。"""
     cfg = request.app.state.docsweep.config
-    resolved = resolve_under_roots(raw_path, cfg.roots)
+    resolved = resolve_doc_path(raw_path, cfg)
     if resolved is None or not resolved.is_file():
         return None, {
             "path": raw_path,
@@ -253,7 +271,7 @@ def post_bulk_due(
                     "kind": "path_scope",
                 })
             continue
-        project_root = _project_root_for(resolved, cfg.roots)
+        project_root = _project_root_for(resolved, cfg)
         try:
             res = update_due(
                 resolved, new_due,
@@ -310,7 +328,7 @@ def post_bulk_status(
                     "kind": "path_scope",
                 })
             continue
-        project_root = _project_root_for(resolved, cfg.roots)
+        project_root = _project_root_for(resolved, cfg)
         file_type = _file_type(request, resolved.name)
         try:
             res = update_status(
@@ -498,7 +516,7 @@ def post_snooze(
     if err is not None or resolved is None:
         return JSONResponse(err or {"error": "unresolved_path"}, status_code=400)
     cfg = request.app.state.docsweep.config
-    project_root = _project_root_for(resolved, cfg.roots)
+    project_root = _project_root_for(resolved, cfg)
     target = (until or "").strip() or date.today().isoformat()
     try:
         date.fromisoformat(target)
@@ -527,7 +545,7 @@ def post_snooze_clear(
     if err is not None or resolved is None:
         return JSONResponse(err or {"error": "unresolved_path"}, status_code=400)
     cfg = request.app.state.docsweep.config
-    project_root = _project_root_for(resolved, cfg.roots)
+    project_root = _project_root_for(resolved, cfg)
     fs = set_snooze(project_root, resolved, None)
     return JSONResponse({
         "path": resolved.as_posix(),
@@ -549,6 +567,6 @@ def post_pin(
     if err is not None or resolved is None:
         return JSONResponse(err or {"error": "unresolved_path"}, status_code=400)
     cfg = request.app.state.docsweep.config
-    project_root = _project_root_for(resolved, cfg.roots)
+    project_root = _project_root_for(resolved, cfg)
     fs = set_pinned(project_root, resolved, pinned)
     return JSONResponse({"path": resolved.as_posix(), "pinned": fs.pinned})

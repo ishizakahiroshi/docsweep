@@ -8,6 +8,7 @@ repository at a time with exact-path rollback on failure.
 
 from __future__ import annotations
 
+import copy
 import fnmatch
 import hashlib
 import json
@@ -1034,10 +1035,135 @@ def _write_json(path: Path, payload: dict) -> None:
     write_atomic(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
 
 
+def _yaml_entry_lines(key: str, value: object, indent: str, newline: str) -> list[str]:
+    """``key: value`` を YAML の行（字下げ・改行付き）にする。"""
+    dumped = yaml.safe_dump(
+        {key: value}, allow_unicode=True, sort_keys=False, default_flow_style=False, width=4096
+    )
+    return [f"{indent}{line}{newline}" for line in dumped.splitlines()]
+
+
+def _line_body(line: str) -> str:
+    return line.rstrip("\r\n")
+
+
+def _is_continuation(line: str, indent_width: int) -> bool:
+    """``indent_width`` より深く字下げされた行（空行・コメントだけの行は含めない）。"""
+    body = _line_body(line)
+    stripped = body.lstrip(" \t")
+    if not stripped or stripped.startswith("#"):
+        return False
+    return len(body) - len(stripped) > indent_width
+
+
+def _entry_span(lines: list[str], start: int, indent_width: int) -> int:
+    """``lines[start]`` のキーの値が続く行の終わり（次の行の添字）。"""
+    end = start + 1
+    pos = start + 1
+    while pos < len(lines):
+        body = _line_body(lines[pos])
+        stripped = body.lstrip(" \t")
+        if _is_continuation(lines[pos], indent_width):
+            end = pos + 1
+        elif stripped and not stripped.startswith("#"):
+            break
+        elif stripped.startswith("#") and len(body) - len(stripped) <= indent_width:
+            break
+        pos += 1
+    return end
+
+
+def _find_key(
+    lines: list[str], key: str, indent: str, start: int = 0, stop: int | None = None
+) -> int | None:
+    pattern = re.compile(rf"^{re.escape(indent)}{re.escape(key)}[ \t]*:(?:[ \t]|$)")
+    for index in range(start, len(lines) if stop is None else stop):
+        if pattern.match(_line_body(lines[index])):
+            return index
+    return None
+
+
+def _config_after_text_preserving(
+    text: str, raw: dict, desired: dict, *, tracking_updates: dict
+) -> str | None:
+    """``.docsweep.yaml`` の変えるキーの行だけを書き換えた全文。書けない形なら ``None``。
+
+    コメント・キーの並び・ほかのキーの書き方・改行は元のまま残す。書いた後に読み直して
+    ``desired`` と一致しなければ ``None``（呼び出し側は全体を書き直す）。
+    """
+    bom = "﻿" if text.startswith("﻿") else ""
+    body = text[len(bom):]
+    newline = "\r\n" if "\r\n" in body else "\n"
+    lines = body.splitlines(keepends=True)
+
+    def append(new_lines: list[str]) -> None:
+        if lines and not lines[-1].endswith(("\n", "\r")):
+            lines[-1] = lines[-1] + newline
+        lines.extend(new_lines)
+
+    for key in ("archive_partition", "archive_dir"):
+        if key not in desired or (key in raw and raw[key] == desired[key]):
+            continue
+        index = _find_key(lines, key, "")
+        if index is None:
+            if key in raw:
+                return None
+            append(_yaml_entry_lines(key, desired[key], "", newline))
+            continue
+        end = _entry_span(lines, index, 0)
+        lines[index:end] = _yaml_entry_lines(key, desired[key], "", newline)
+
+    tracking = desired["release_tracking"]
+    current = raw.get("release_tracking")
+    index = _find_key(lines, "release_tracking", "")
+    if index is None:
+        if "release_tracking" in raw:
+            return None
+        append(_yaml_entry_lines("release_tracking", tracking, "", newline))
+    else:
+        end = _entry_span(lines, index, 0)
+        head_value = _line_body(lines[index]).split(":", 1)[1].strip()
+        block = isinstance(current, dict) and (not head_value or head_value.startswith("#"))
+        children = [
+            line for line in lines[index + 1:end] if _is_continuation(line, 0)
+        ]
+        if not block or not children:
+            lines[index:end] = _yaml_entry_lines("release_tracking", tracking, "", newline)
+        else:
+            first = _line_body(children[0])
+            child_indent = first[: len(first) - len(first.lstrip(" \t"))]
+            for child_key, value in tracking_updates.items():
+                if isinstance(current, dict) and child_key in current and current[child_key] == value:
+                    continue
+                end = _entry_span(lines, index, 0)
+                child = _find_key(lines, str(child_key), child_indent, index + 1, end)
+                new_lines = _yaml_entry_lines(str(child_key), value, child_indent, newline)
+                if child is None:
+                    if isinstance(current, dict) and child_key in current:
+                        return None
+                    if not lines[end - 1].endswith(("\n", "\r")):
+                        lines[end - 1] = lines[end - 1] + newline
+                    lines[end:end] = new_lines
+                    continue
+                child_end = _entry_span(lines, child, len(child_indent))
+                lines[child:child_end] = new_lines
+
+    after = bom + "".join(lines)
+    try:
+        reread = yaml.safe_load(after)
+    except yaml.YAMLError:
+        return None
+    if reread != desired:
+        return None
+    return after
+
+
 def _config_after_text(path: Path, action: dict) -> str:
+    original_text: str | None = None
     if path.is_file():
         try:
-            raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            original_text = path.open("r", encoding="utf-8", newline="").read()
+            raw = yaml.safe_load(original_text) or {}
         except (OSError, UnicodeError, yaml.YAMLError) as exc:
             raise ReleaseTrackingError(
                 t("workspace_migration.config_reread_failed", path=path, error=exc)
@@ -1048,13 +1174,15 @@ def _config_after_text(path: Path, action: dict) -> str:
             )
     else:
         raw = {}
+    original_raw = copy.deepcopy(raw)
     current_tracking = raw.get("release_tracking")
     if isinstance(current_tracking, dict) and str(current_tracking.get("mode", "")).strip().lower() == "disabled":
         raise ReleaseTrackingError(t("workspace_migration.config_disabled", path=path))
     if not isinstance(current_tracking, dict):
         current_tracking = {}
+    tracking_updates = dict(action.get("release_tracking") or {})
     desired_tracking = dict(current_tracking)
-    desired_tracking.update(dict(action.get("release_tracking") or {}))
+    desired_tracking.update(tracking_updates)
     raw["release_tracking"] = desired_tracking
     raw["archive_partition"] = action.get("archive_partition", "release")
     if action.get("archive_dir"):
@@ -1063,6 +1191,14 @@ def _config_after_text(path: Path, action: dict) -> str:
                 t("workspace_migration.archive_dir_unsafe", value=action["archive_dir"])
             )
         raw["archive_dir"] = action["archive_dir"]
+    if original_text is not None:
+        # 利用者のコメント・並び・改行を残すため、変えるキーの行だけを書き換える。
+        # 行単位で書けない形（読み直すと値が合わない）のときだけ、全体を書き直す。
+        preserved = _config_after_text_preserving(
+            original_text, original_raw, raw, tracking_updates=tracking_updates
+        )
+        if preserved is not None:
+            return preserved
     return yaml.safe_dump(raw, allow_unicode=True, sort_keys=False)
 
 

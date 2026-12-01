@@ -29,7 +29,9 @@ from .inject import eject as do_eject
 from .inject import eject_global as do_eject_global
 from .inject import inject as do_inject
 from .inject import inject_global as do_inject_global
+from .queue_trust import declared_linked_queue_doc
 from .reports import build_triage, render_summary
+from .scan import detect_project_for_path
 from .security import PathScopeError, resolve_writable_md
 from .services.archive import archive_done as svc_archive_done
 from .services.content import (
@@ -55,9 +57,24 @@ def _mtime_iso(mtime: float | None) -> str | None:
 def _project_root_for(abs_path: Path, config: Config) -> Path:
     """書き込み対象から所属プロジェクト境界（``.docsweep/state.json`` の置き場）を辿る。
 
-    最寄りの祖先で ``config.project_markers`` のどれかを持つディレクトリ。見つからなければ
-    スキャンルートを返す（state.json はスキャンルートに置かれる）。
+    scan と同じ判定（``detect_project_for_path``）を先に使う。work_dir を junction /
+    symlink で外へ出した queue の文書を宣言元のリポジトリへ引き戻し、看板が読む
+    state.json と同じ場所に書く。
+
+    スキャンルートの外にある、信じてよい queue（``trusted_queue_dirs`` の先）の文書は、その
+    queue を宣言した project にする。それ以外でスキャンルートの外のときだけ、従来の判定
+    （最寄りの祖先で ``config.project_markers`` のどれかを持つディレクトリ。見つからなければ
+    スキャンルート）に戻る。
     """
+    try:
+        detected = detect_project_for_path(abs_path, config)
+    except (OSError, ValueError):
+        detected = None
+    if detected is not None:
+        return detected
+    linked = declared_linked_queue_doc(abs_path, config)
+    if linked is not None:
+        return linked.project
     cur = abs_path.parent
     while True:
         for marker in config.project_markers:
@@ -102,7 +119,7 @@ def _valid_project_dir(project: str | None, config: Config) -> Path | None:
 def _resolve_or_error(path: str, config: Config) -> tuple[Path | None, dict | None]:
     """スコープ境界チェック。OK で (Path, None)、NG で (None, error dict)。"""
     try:
-        resolved = resolve_writable_md(path, roots=list(config.roots))
+        resolved = resolve_writable_md(path, roots=list(config.roots), config=config)
         return resolved, None
     except PathScopeError as e:
         return None, {"error": str(e), "path": path, "kind": "path_scope"}
@@ -292,6 +309,7 @@ def build_server(config: Config):
         from pathlib import Path as _P
         from .capture import save_drafts
         from .capture.models import Draft as _Draft
+        from .capture.service import CaptureWriteError
         from .work_queue import resolve_work_target
 
         # dict -> Draft へ復元
@@ -322,6 +340,10 @@ def build_server(config: Config):
                 project_dir=project_root,
                 allow_sensitive=allow_sensitive,
             )
+        except CaptureWriteError as e:
+            # 途中で失敗しても、書けた分は保存済みとして返す（再実行で二重にしない）。
+            partial = [str(p) for p in e.partial]
+            return {"error": str(e), "saved": partial, "count": len(partial)}
         except (OSError, ValueError) as e:
             # MCP は例外を JSON-RPC error に変換する。tool 契約に沿った error dict を返す。
             return {"error": str(e), "saved": [], "count": 0}
@@ -596,6 +618,12 @@ def build_server(config: Config):
                         })
                     continue
                 validated_paths.append(str(resolved))
+            if not validated_paths:
+                # 指定したパスが全部弾かれたら、auto=True でも全件へ広げない（指定の意図を守る）。
+                return {
+                    "moved": [], "skipped": [], "failed": [], "ref_updates": [],
+                    "errors": errors,
+                }
         res = svc_archive_done(
             config=config,
             paths=validated_paths if paths else None,

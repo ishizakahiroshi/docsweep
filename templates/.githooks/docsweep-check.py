@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """docsweep pre-commit hook — frontmatter 不整合検知。
 
-採用者が ``install-hooks.sh`` / ``install-hooks.ps1`` で ``.git/hooks/pre-commit`` に
-配置することを想定。**docsweep 本体がインストールされていなくても動く**ようフォールバックを
+採用者が ``install-hooks.sh`` / ``install-hooks.ps1`` で git の hooks フォルダ
+（``git rev-parse --git-path hooks``）の ``pre-commit`` に配置することを想定。
+**docsweep 本体がインストールされていなくても動く**ようフォールバックを
 内蔵する（docsweep を入れていないリポでも、frontmatter の値域違反はコミット時に止まる）。
+
+引数なしで動くとき（pre-commit）は、作業ツリーではなく **commit される中身（index の blob）**
+を検査する。改名・複製した文書も、新しい名前の追加として検査する。
 
 検知対象:
 
@@ -27,6 +31,7 @@ plan_* / bugfix_* / pending_* で始まる .md のみを対象にする。
 from __future__ import annotations
 
 import functools
+import glob
 import json
 import re
 import subprocess
@@ -283,35 +288,60 @@ def _is_unfilled_body(body: str) -> bool:
     return not meaningful
 
 
+@functools.cache
+def _repo_root_of(start: str) -> str | None:
+    """``start`` を含む git リポジトリの root（正規化した文字列）。repo の外なら None。"""
+    try:
+        raw = subprocess.check_output(
+            ["git", "-C", start, "rev-parse", "--show-toplevel"],
+            text=True, encoding="utf-8", errors="replace", stderr=subprocess.DEVNULL,
+        ).strip()
+    except (subprocess.CalledProcessError, FileNotFoundError, OSError):
+        return None
+    return _path_key(Path(raw)) if raw else None
+
+
+def _path_key(path: Path) -> str:
+    try:
+        return os.path.normcase(str(path.resolve()))
+    except OSError:
+        return os.path.normcase(str(path))
+
+
+def _has_file_named(root: Path, pattern: str) -> bool:
+    if not root.is_dir():
+        return False
+    try:
+        return any(found.is_file() for found in root.rglob(pattern))
+    except OSError:
+        return False
+
+
 def _find_by_basename(start: Path, name: str) -> bool:
     """作業 queue とその archive の中に、その **ファイル名** の md があるかを返す。
 
     探索範囲は ``start``（参照元 md のあるディレクトリ）とその配下、および
-    ``start`` の親を 2 階層まで遡った先の ``archive/`` 配下に限る。
-    リポジトリ全体は走査しない（大きなリポで pre-commit が重くなるため）。
+    ``start`` の親を 2 階層まで遡った各フォルダの直下と、その ``archive/`` 配下に限る。
+    遡るのは repo の root まで。リポジトリ全体や repo の外は走査しない（大きなリポで
+    pre-commit が重くなり、別の repo の同名ファイルで存在しない参照を見逃すため）。
+    ``name`` は glob の文字を含んでも、その名前そのものとして探す。
     """
     if not name:
         return False
-    roots = [start]
+    pattern = glob.escape(name)
+    if _has_file_named(start, pattern):
+        return True
+    top = _repo_root_of(str(start))
     cur = start
     for _ in range(2):
-        cur = cur.parent
-        roots.append(cur)
-    seen: set[str] = set()
-    for root in roots:
-        try:
-            key = str(root.resolve()).lower()
-        except OSError:
-            continue
-        if key in seen or not root.is_dir():
-            continue
-        seen.add(key)
-        try:
-            for found in root.rglob(name):
-                if found.is_file():
-                    return True
-        except OSError:
-            continue
+        if top is not None and _path_key(cur) == top:
+            break
+        parent = cur.parent
+        if parent == cur:
+            break
+        cur = parent
+        if (cur / name).is_file() or _has_file_named(cur / "archive", pattern):
+            return True
     return False
 
 
@@ -439,34 +469,166 @@ def _check_delegated_plan(path: Path, text: str, data: dict, warnings: list[str]
     return errors
 
 
-def _staged_md_files() -> list[Path]:
-    """``git diff --cached --name-only --diff-filter=AM`` で対象 md を取得。"""
+def _staged_entries() -> list[tuple[Path, str]]:
+    """commit される追加・変更のファイルを ``(repo 相対パス, index の blob)`` で返す。
+
+    改名と複製は ``--no-renames`` で「新しい名前の追加」として数える（R / C で落とさない）。
+    型の変更（T）も含める。submodule（gitlink）は中身が無いので除く。
+    """
     try:
         out = subprocess.check_output(
-            ["git", "diff", "--cached", "--name-only", "-z", "--diff-filter=AM"],
+            [
+                "git", "diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev",
+                "--diff-filter=ACMT",
+            ],
             text=True, encoding="utf-8", errors="replace",
         )
     except (subprocess.CalledProcessError, FileNotFoundError):
         return []
-    files: list[Path] = []
-    for line in out.split("\0"):
-        if not line.endswith(".md"):
+    fields = out.split("\0")
+    entries: list[tuple[Path, str]] = []
+    index = 0
+    while index < len(fields):
+        meta = fields[index]
+        if not meta.startswith(":"):
+            index += 1
             continue
-        name = Path(line).name
+        rel = fields[index + 1] if index + 1 < len(fields) else ""
+        index += 2
+        parts = meta[1:].split()
+        if len(parts) < 4 or not rel:
+            continue
+        new_mode, new_blob = parts[1], parts[3]
+        if new_mode == "160000":
+            continue
+        entries.append((Path(rel), new_blob))
+    return entries
+
+
+_OID_RE = re.compile(r"[0-9a-fA-F]{4,64}")
+
+
+class _BlobReader:
+    """index の blob の中身を、1 本の ``git cat-file --batch`` から 1 件ずつ読む。
+
+    ファイルごとに git を起こすと大きな commit で hook が遅くなる。一方で全部の中身を
+    1 回の出力に溜めると、大きなバイナリを含む commit でメモリを食う。そこで git は
+    1 本だけ起こし、頼んだ 1 件の中身だけを読んで返す（呼び出し側は使ったら捨てる）。
+    読めなかった blob は None を返す（呼び出し側は通さない）。読み取りの位置が崩れたら、
+    それ以降も全部 None にする。
+    """
+
+    def __init__(self) -> None:
+        self._proc: subprocess.Popen[bytes] | None = None
+        self._broken = False
+
+    def _start(self) -> subprocess.Popen[bytes] | None:
+        if self._proc is None and not self._broken:
+            try:
+                self._proc = subprocess.Popen(
+                    ["git", "cat-file", "--batch"],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                )
+            except OSError:
+                self._broken = True
+        return self._proc
+
+    def _read_exact(self, stream: Any, size: int) -> bytes:
+        chunks: list[bytes] = []
+        remaining = size
+        while remaining > 0:
+            chunk = stream.read(remaining)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        return b"".join(chunks)
+
+    def read(self, blob: str) -> str | None:
+        if not _OID_RE.fullmatch(blob):
+            return None
+        proc = self._start()
+        if proc is None or proc.stdin is None or proc.stdout is None:
+            return None
+        try:
+            proc.stdin.write(blob.encode("ascii") + b"\n")
+            proc.stdin.flush()
+            line = proc.stdout.readline()
+            if not line.endswith(b"\n"):
+                raise OSError("cat-file stopped")
+            header = line.split()
+            if len(header) != 3:  # "<id> missing" など。中身は続かない
+                return None
+            size = int(header[2])
+            content = self._read_exact(proc.stdout, size)
+            if len(content) != size or proc.stdout.read(1) != b"\n":
+                raise OSError("cat-file output was cut")
+        except (OSError, ValueError):
+            self._broken = True
+            self.close()
+            return None
+        if header[1] != b"blob":
+            return None
+        return content.decode("utf-8", errors="replace")
+
+    def close(self) -> None:
+        proc, self._proc = self._proc, None
+        if proc is None:
+            return
+        for stream in (proc.stdin, proc.stdout):
+            try:
+                if stream is not None:
+                    stream.close()
+            except OSError:
+                pass
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
+_BLOBS = _BlobReader()
+
+
+def _blob_text(blob: str) -> str | None:
+    """index の blob の中身（作業ツリーではなく commit される中身）。読めなければ None。"""
+    return _BLOBS.read(blob)
+
+
+def _staged_md_files() -> list[tuple[Path, str]]:
+    """commit される plan_* / bugfix_* / pending_* の md を ``(パス, blob)`` で返す。"""
+    files: list[tuple[Path, str]] = []
+    for rel, blob in _staged_entries():
+        if rel.suffix != ".md":
+            continue
         if not any(
-            name.startswith(prefix) for prefix in ("plan_", "bugfix_", "pending_")
+            rel.name.startswith(prefix) for prefix in ("plan_", "bugfix_", "pending_")
         ):
             continue
-        p = Path(line)
-        if p.is_file():
-            files.append(p)
+        files.append((rel, blob))
     return files
+
+
+def _strip_yaml_comment(raw: str) -> str:
+    """引用符の外にある `` #`` 以降（行末コメント）を落とす。"""
+    quote = ""
+    for index, char in enumerate(raw):
+        if quote:
+            if char == quote:
+                quote = ""
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and (index == 0 or raw[index - 1] in " \t"):
+            return raw[:index].rstrip()
+    return raw.strip()
 
 
 def _parse_yaml_minimal(text: str) -> dict | None:
     """yaml.safe_load を試し、無ければ最小 parser でフォールバック。
 
-    フォールバックは ``key: value`` / ``key: [a, b]`` の 2 形式のみ扱う。
+    フォールバックは字下げの無いトップレベルの ``key: value`` / ``key: [a, b]`` の 2 形式のみ
+    扱う。行末コメントは値に含めない。
     """
     try:
         import yaml  # type: ignore[import-not-found]
@@ -480,11 +642,14 @@ def _parse_yaml_minimal(text: str) -> dict | None:
     for line in text.splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
             continue
+        if line[:1] in (" ", "\t", "-"):
+            # 入れ子の mapping・一覧の行。トップレベルのキーとして読まない。
+            continue
         if ":" not in line:
             continue
         key, _, raw = line.partition(":")
         key = key.strip()
-        raw = raw.strip()
+        raw = _strip_yaml_comment(raw.strip())
         if raw.startswith("[") and raw.endswith("]"):
             inner = raw[1:-1].strip()
             items = [s.strip().strip("'\"") for s in inner.split(",") if s.strip()]
@@ -496,13 +661,19 @@ def _parse_yaml_minimal(text: str) -> dict | None:
     return out
 
 
-def _check_one(path: Path, warnings: list[str] | None = None) -> list[str]:
-    """1 ファイルを検査してエラー文字列のリストを返す（空なら OK）。"""
+def _check_one(
+    path: Path, warnings: list[str] | None = None, text: str | None = None
+) -> list[str]:
+    """1 ファイルを検査してエラー文字列のリストを返す（空なら OK）。
+
+    ``text`` を渡すとファイルを読まずにそれを検査する（commit される index の中身）。
+    """
     errors: list[str] = []
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError as e:
-        return [_msg("hook.read_failed", path=path, error=e)]
+    if text is None:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError as e:
+            return [_msg("hook.read_failed", path=path, error=e)]
 
     m = _FRONTMATTER_RE.match(text)
     if not m:
@@ -576,31 +747,50 @@ def _repo_root() -> Path | None:
     return Path(raw).resolve() if raw else None
 
 
-def _staged_paths() -> list[Path]:
+def _read_settings(path: Path) -> dict:
     try:
-        out = subprocess.check_output(
-            ["git", "diff", "--cached", "--name-only", "-z", "--diff-filter=AM"],
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        return []
-    return [Path(line) for line in out.split("\0") if line]
+        if not path.is_file():
+            return {}
+        data = _parse_yaml_minimal(path.read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _global_config_path() -> Path | None:
+    try:
+        return Path.home() / ".docsweep" / "config.yaml"
+    except RuntimeError:
+        return None
 
 
 def _work_settings(root: Path) -> tuple[str, str, str]:
-    path = root / ".docsweep.yaml"
-    if not path.is_file():
-        return "docs/local", "private", "block"
-    try:
-        data = _parse_yaml_minimal(path.read_text(encoding="utf-8", errors="replace")) or {}
-    except OSError:
-        return "docs/local", "private", "block"
-    work_dir = str(data.get("work_dir") or "docs/local").strip()
-    policy = str(data.get("work_policy") or "private").strip().lower()
-    secret_policy = str(data.get("secret_policy") or "block").strip().lower()
-    return work_dir, policy, secret_policy
+    """work_dir / work_policy / secret_policy を docsweep 本体と同じ順で解く。
+
+    プロジェクトの ``.docsweep.yaml`` → グローバルの ``~/.docsweep/config.yaml`` → 既定。
+    分からない work_policy は private、分からない secret_policy は block として扱う
+    （誤記で検査が黙って外れないように）。
+    """
+    layers = [_read_settings(root / ".docsweep.yaml")]
+    global_path = _global_config_path()
+    if global_path is not None:
+        layers.append(_read_settings(global_path))
+
+    def pick(key: str, default: str) -> str:
+        for layer in layers:
+            value = layer.get(key)
+            if value:
+                return str(value).strip() or default
+        return default
+
+    work_dir = pick("work_dir", "docs/local")
+    policy = pick("work_policy", "private").lower()
+    secret_policy = pick("secret_policy", "block").lower()
+    return (
+        work_dir,
+        "shared" if policy == "shared" else "private",
+        secret_policy if secret_policy in {"block", "warn", "off"} else "block",
+    )
 
 
 _HIGH_SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -621,7 +811,7 @@ def _check_staged_privacy() -> tuple[list[str], list[str]]:
     root = _repo_root()
     if root is None:
         return [], []
-    staged = _staged_paths()
+    staged = _staged_entries()
     if not staged:
         return [], []
     work_raw, work_policy, secret_policy = _work_settings(root)
@@ -635,7 +825,7 @@ def _check_staged_privacy() -> tuple[list[str], list[str]]:
 
     errors: list[str] = []
     warnings: list[str] = []
-    for rel in staged:
+    for rel, blob in staged:
         candidate = (root / rel).resolve()
         try:
             candidate.relative_to(work)
@@ -646,9 +836,10 @@ def _check_staged_privacy() -> tuple[list[str], list[str]]:
             errors.append(_msg("hook.private_work_dir_staged", path=rel.as_posix()))
         if secret_policy == "off" or os.environ.get("DOCSWEEP_ALLOW_SENSITIVE") == "1":
             continue
-        try:
-            text = candidate.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+        # 作業ツリーではなく commit される中身を読む。読めなければ通さない。
+        text = _blob_text(blob)
+        if text is None:
+            errors.append(_msg("hook.staged_read_failed", path=rel.as_posix()))
             continue
         kinds = [kind for kind, pattern in _HIGH_SECRET_PATTERNS if pattern.search(text)]
         for kind in kinds:
@@ -661,16 +852,25 @@ def _check_staged_privacy() -> tuple[list[str], list[str]]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return _main(argv)
+    finally:
+        _BLOBS.close()
+
+
+def _main(argv: list[str] | None) -> int:
     # 辞書が無いと何も言えないので、対象の有無に関係なく最初に止める
     # （hook だけを手でコピーした等。install-hooks の再実行で直る）。
     if _load_catalog() is None:
         sys.stderr.write(f"{_I18N_MISSING}\n")
         return 1
     args = list(sys.argv[1:] if argv is None else argv)
+    # (パス, index の blob)。引数で渡したファイルは blob を持たず、ファイルを読む。
+    targets: list[tuple[Path, str | None]]
     if args:
-        targets = [Path(a) for a in args]
+        targets = [(Path(a), None) for a in args]
     else:
-        targets = _staged_md_files()
+        targets = list(_staged_md_files())
     all_errors: list[str] = []
     # 警告は出所ごとに分ける。混ぜると「secret_policy=warn」の見出しの下に
     # 書式警告が並び、利用者が原因を取り違える（設定を疑って調べ始める）。
@@ -682,8 +882,15 @@ def main(argv: list[str] | None = None) -> int:
         secret_warnings.extend(privacy_warnings)
     if not targets and not all_errors and not secret_warnings:
         return 0
-    for p in targets:
-        all_errors.extend(_check_one(p, format_warnings))
+    for p, blob in targets:
+        if blob is None:
+            all_errors.extend(_check_one(p, format_warnings))
+            continue
+        text = _blob_text(blob)
+        if text is None:
+            all_errors.append(_msg("hook.staged_read_failed", path=p.as_posix()))
+            continue
+        all_errors.extend(_check_one(p, format_warnings, text=text))
     for header_key, warnings in (
         ("hook.header_secret_warnings", secret_warnings),
         ("hook.header_format_warnings", format_warnings),

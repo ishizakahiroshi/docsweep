@@ -10,6 +10,66 @@
 - `provenance check` が、context配分 で種別が done（旧表記 fix）なのに AI実行 の列が無いか空の C を警告するようにした。C を終えてから実行の記録を後で足す、を早く見つけるため。警告なので、既存の文書は不合格にならない。
 - `provenance start` が、続けて打つ `finish` の形を表示し、`--json` では `finish_command` として返すようにした。`finish` は `--path` を受けないので、`start` の引数を写すと失敗していた。
 
+### Security
+
+- Windows の `notify` が、通知に出す文書のタイトルを PowerShell のスクリプトへ埋め込まず、環境変数で渡すようにした。
+- `undo` が、移動ログの行のうち、そのスキャンルート（か作業 queue の実体）の中の文書を指さない行を戻さないようにした。戻さなかった行は `failed` に出る。
+- プロジェクトの `.docsweep.yaml` から決まる archive 先を、そのプロジェクトか作業 queue の中に限った。
+- PyPI への公開を `v*` タグからだけにし、公開の前にタグ・`pyproject.toml` の版・CHANGELOG の節がそろっているかを確かめるようにした。
+- 作業 queue を link でプロジェクトの外へ出しているとき、その先を `undo` と archive 先・参照の書き換えの範囲に入れるのは、junction か、`~/.docsweep/config.yaml` の `trusted_queue_dirs` に書いた先への git に追跡されていない symlink のときだけにした。ファイルシステムのルート・ホーム・プロジェクト・スキャンルートや、それらの祖先を指す link は信じない。junction の queue は今までどおり使える。
+- 信じない link の先にある文書は、`sweep` / `promote` / `apply` で動かさない（失敗に出す）。
+- link が git に追跡されているかを確かめる `git ls-files` を、リポジトリの設定の fsmonitor・hooks を使わず、パスを字面どおりに読む形で呼ぶようにした。
+- provenance 台帳の lock を docsweep 専用の名前（`<台帳>.docsweep-lock`）にし、古い lock を消すのは docsweep が書いたものだけにした。台帳の隣にある利用者の `*.lock` を消さない。
+- プロジェクトの `.docsweep.yaml` の `release_tracking.tag_pattern` は、プリセット名（`semver` / `semver_no_v` / `semver_optional_v`）だけを受けるようにした。独自の正規表現は `~/.docsweep/config.yaml` でだけ書ける。
+- Web UI の状態を変える要求（POST など）を、Cookie の token だけでは通さないようにした。ヘッダ `X-Docsweep-Token` か form / query の token が要る。看板の画面は今までどおり動く。
+- Web UI の状態を変える要求が、別の origin のページ（同じ 127.0.0.1 の別ポートを含む）から来たと分かるときは 403 にした。
+- `inject` / `eject` が、プロジェクトの外を指す（または先の無い）symlink の `CLAUDE.md` / `AGENTS.md` を読み書きしないようにした。プロジェクトの中でも、`.git` フォルダの中や Markdown（`.md`）でないファイルを指す symlink は読み書きしない。警告を出して飛ばす。
+- 配布する pre-commit hook（`templates/.githooks/docsweep-check.py`）が、作業ツリーではなく commit される中身（index）を検査するようにした。改名・複製した文書も対象にする。中身を読めないときは止める。中身は 1 本の git から 1 件ずつ読み、全部を一度にメモリへ溜めない。
+- hook が `work_dir` / `work_policy` / `secret_policy` を docsweep 本体と同じ順（プロジェクトの `.docsweep.yaml` → `~/.docsweep/config.yaml` → 既定）で解き、分からない `work_policy` を private として扱うようにした。PyYAML の無い環境で、行末コメントや字下げした入れ子の行を値に読んでいたのも直した。
+- `closeout-check` と `linkcheck` が、plan の「変更予定ファイル」に書かれた UNC パス（`\\host\share\...`）やデバイスパス（`\\?\...`）の存在を確かめず、`git log` にも渡さないようにした。Windows では存在の確認だけで相手のホストへ繋ぎ、利用者の資格情報で認証しようとしていた。`closeout-check` はプロジェクトの外のパスの存在も確かめず、`exists` を `null`（未確認）で返す。
+### Fixed
+
+- `promote` と `apply --action promote|discard` が、archive 先を拒まれた文書のラベルを書き換えたままにしないようにした（移送先の確かめをラベルの書き換えより先に行う）。
+- 同じ文書を archive → `undo` → もう一度 archive した後の `undo` が、いま移したバッチではなく、より古い別のバッチを戻していたのを直した。
+- スキャンルートが複数のとき、`undo` が root の並び順で先の root のバッチを戻していたのを直した。いちばん新しく移したバッチを戻し、1 回の操作で複数の root をまたいで移した分は、全部の root でまとめて戻す。
+- `release close` が書いた `released_in` を、`undo` で移動と一緒に元へ戻すようにした。
+- `/api/cards/raw` が UTF-8 で読めない文書に 500 を返していたのを、422 と理由の文言にした。
+- Web UI の編集ペインで原文を読み込めなかった文書（秘密を含むので断られた・UTF-8 で読めない など）に、プレビューの文字列を入れて保存できていたのを直した。原文を読めたときだけ編集・保存でき、カードを素早く切り替えたときの古い応答は捨てる。Ctrl+S で本文を保存するのは、本文の編集欄にいるときだけにした。
+- MCP の `archive_done` に `paths` と `auto=True` を一緒に渡し、パスが全部弾かれたとき、全プロジェクトの完了・廃止分を移していたのを直した。何も移さず `errors` を返す。
+- `docsweep_policy: never_archive` の文書を、MCP の `archive_done` / `update_status`、Web の archive・一括 archive・ラベル変更、`triage --review` の「完了」「廃止」でも archive へ移さないようにした（`sweep` / `promote` / `apply` と同じ）。ラベルは変わり、移さなかった分は `skipped` に出る。
+- `release close` が `archive_refs.scope: repo` を見ていなかったのを直した。`sweep` と同じく、移す前に止める文書（`held`）を外し、repo 全体の参照を書き換え、移した後の検証（`verify`。dry-run では見込み）を返す。検証で問題が見つかったときの終了コードは 2。
+- Web UI の看板の archive（一括 archive・ラベル変更に続く archive を含む）と MCP の `archive_done` / `update_status` が `archive_refs.scope: repo` を見ていなかったのを直した。`sweep` と同じく、移す前に止める文書を移さず（`held` と、理由つきで `skipped` に出す）、repo 全体の参照を書き換え、移した後の検証（`verify`。dry-run では見込み）を返す。
+- project の作業 queue をスキャンルートの外のフォルダへつないでいると、その文書は看板に出るのに、Web UI と MCP でプレビュー・編集・ラベル変更が拒否されていた（Web は 403、MCP は `path_scope`）。つないだ先が `~/.docsweep/config.yaml` の `trusted_queue_dirs` の中で、`undo`・archive と同じく信じてよい link のときだけ開いて直せるようにした（junction でも宣言が要る）。設定（`secret_policy` など）と `.docsweep/state.json` は、その queue を宣言した project のものを使う。
+- frontmatter の 1 項目の書き換え（`due` / 状態 / `owner` など）が、入れ子の mapping やブロック文字列（`notes: |`）の中の同じ名前のキーを先に書き換え、トップレベルの値を変えていなかったのを直した。書き換えるのは字下げのないトップレベルの行だけにし、書いた後にトップレベルの値が新しい値にならないときは書かずに止める。
+- `migrate-frontmatter` が古い `status` を置き換えるとき、入れ子の `status:` を先に書き換えていたのを直した。トップレベルの `status` が無いときは書き換えずに飛ばす。
+- `workspace migrate-release-tracking` の適用が `.docsweep.yaml` を丸ごと書き直し、コメントを消していたのを直した。変えるキーの行だけを書き換え、コメント・並び・改行は残す。
+- 状態の書き換え（Web・MCP の `update_status`・`promote` / `discard`・ラベル変更・`undo`）が、BOM 付きで frontmatter の無い文書の 1 行目の H1 を見つけられず、失敗するか 2 つ目の H1 を書き換えていたのを直した。
+- `[Not Done]` `[Partially done]` `[未 完了]` のような否定・部分完了のラベルを「完了」と読み、`sweep` で archive へ移していたのを直した。
+- `inject` が、`AGENTS.md` を `CLAUDE.md` への symlink にしている（または逆の）とき、link を通常のファイルに置き換えて 2 つのファイルを分かれさせていたのを直した。link はそのままにし、実体へ 1 回だけ書く。
+- 管理ブロックの開始・終了は、行全体がマーカーの行だけを数えるようにした。本文にマーカーの文字列を書くと、`inject` / `eject` がそこから本物のブロックの終わりまでの本文を消していた。開始と終了の行が対にならないときは、書き換えずに警告する。ファイルの先頭に BOM があっても、1 行目のマーカーを数える。
+- `eject` が CRLF の `CLAUDE.md` / `AGENTS.md` を LF に書き換えていたのを直した。
+- `install-hooks.sh` / `install-hooks.ps1` が、linked worktree では git が読まない場所に hook を置き、「配置しました」と出していたのを直した（`git rev-parse --git-path hooks` へ置く）。`core.hooksPath` を設定済みのリポジトリでは置かずに止まり、そのフォルダの hook から呼ぶ方法を出す。
+- hook の `related` のファイル名探索が、親と祖父のフォルダ全体（repo の外を含む）を探し、存在しない参照を見逃していたのを直した。参照元のフォルダと、repo の root までの祖先の直下と `archive/` に限り、名前に glob の文字があってもその名前そのものを探す。
+- Web UI の Scan roots の追加・削除が、`docsweep init` の書く `roots:`（字下げの無いリスト）で 500 になり、末尾に改行の無い `config.yaml` では外した root を残したまま「保存した」と返していたのを直した。書く前に読み直し、`roots` が画面の一覧と一致しないときは保存せずに警告を返す。
+- 作業 queue を junction / symlink で外へ出したプロジェクトの文書に、Web UI と MCP から期日・snooze・pin などを書くとき、看板が読むのとは別の場所（スキャンルート）の `state.json` に書いていたのを直した。scan と同じく、queue を宣言したリポジトリの `state.json` に書く。
+- `closeout-check` が、日本語などを含むパス（git が既定で引用する）の未コミット変更を見落とし、「変更予定ファイル」に変更が残っていても `ready` を返すことがあったのを直した。
+- capture の保存（MCP の `capture_save`・Web の `/api/capture/save`・`capture --save-all`）が途中のファイルで書けなくなったとき、書けた分があっても何も保存していないように返していたのを直した。書けた分を `saved` で返す（Web は 500 のまま、本文に `saved` と `count` を付ける）。
+- `provenance start` が `context配分` の節の 2 つ目の表（`### 決定事項` の表など）まで書き換え、その表を壊していたのを直した。最初の表の終わりで止める。セルの中の `\|` を区切りとして読み、書き戻すときに列をずらしていたのも直した。
+- `docsweep demo --dir` に中身のあるフォルダを渡すと、既存の `.docsweep.yaml` と同名の文書を上書きしていたのを直した。空でないフォルダには作らず、終了コード 2 で止める。
+- 看板の「今週 archive した件数」が、archive を数えず `undo` などの行を数えていたのを直した。archive・promote・discard で archive へ移した件数を数える。
+- `docsweep ics` の終日予定の `DTEND` が `DTSTART` と同じ日になっていたのを、翌日にした（RFC 5545）。
+
+### Changed
+
+- 状態ラベルの前にことばを足した書き方（`[v0.1.0 完了]` など）で状態として読むのは、前置きが版・日付・`draft` のときだけにした。それ以外の前置きのラベルは要修正として出る。
+
+- プロジェクトの `.docsweep.yaml` の `types:` に書いた `archive_dir` も、そのプロジェクトの中だけを指せる。
+- 作業 queue を symlink でプロジェクトの外へ出している場合は、その先のフォルダを `~/.docsweep/config.yaml` の `trusted_queue_dirs` に書く必要がある（書くまで、その queue の文書は移さず失敗に出る）。junction の queue は書かなくてよい。
+
+- プロジェクトの `.docsweep.yaml` の `archive_dir` に、絶対パスやプロジェクトの外を指す値を書くと、その文書は移さず失敗にする。プロジェクトの外へ移したいときは `~/.docsweep/config.yaml` の `archive_dir` に書く。
+- プロジェクトの `.docsweep.yaml` の `release_tracking.tag_pattern` に独自の正規表現を書くと、設定の誤りとして止まる。独自の正規表現を使うときは `~/.docsweep/config.yaml` に書く。
+- provenance は `~/.docsweep/config.yaml` でだけ有効にできる。プロジェクトの `.docsweep.yaml` では、無効にすること・`manager: repo` への委譲・台帳の場所の変更（そのプロジェクトか `~/.docsweep` の中の `.csv` だけ）ができる。
+
 ## [0.9.1] - 2026-11-28
 
 ### Fixed

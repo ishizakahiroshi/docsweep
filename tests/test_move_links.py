@@ -282,6 +282,10 @@ def test_linked_queue_resolves_links_from_the_repo_side(tmp_path: Path) -> None:
     _directory_link(project / "docs" / "local", external)
     _write(external / "plan_done.md", ["[上の資料](../guide.md)"], state="done")
     stay = _write(external / "plan_stay.md", ["[完了](plan_done.md)"])
+    # symlink の queue は、利用者が global config で行き先を宣言したときだけ信じる（junction は不要）。
+    (tmp_path / "global.yaml").write_text(
+        f"roots: []\ntrusted_queue_dirs: ['{external.as_posix()}']\n", encoding="utf-8"
+    )
 
     auto_sweep(_cfg(tmp_path))
 

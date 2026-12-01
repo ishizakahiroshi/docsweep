@@ -14,6 +14,7 @@ from ..atomic import write_atomic
 from ..config import Config, config_for_project
 from ..detect import _H1_RE, mask_code_fences
 from ..i18n import t
+from ..queue_trust import declared_linked_queue_doc
 from ..work_queue import ensure_write_allowed, find_project_dir
 
 
@@ -65,10 +66,18 @@ def update_content(
         warnings.append(t("services_content.h1_missing"))
     from ..secrets_guard import enforce_secret_policy, format_warnings
     effective_config = config
+    # queue の検査に渡す書き込み先のフォルダ。スキャンルートの外へつないだ信じてよい queue
+    # （trusted_queue_dirs の先）の文書は、宣言元の project から見た字面のフォルダで検査する。
+    target_dir = Path(abs_path).parent
     if config is not None:
-        project_root = config.project_dir or find_project_dir(
-            config=config, cwd=Path(abs_path).parent
-        )
+        linked = declared_linked_queue_doc(Path(abs_path), config) if config.project_dir is None else None
+        if linked is not None:
+            project_root = linked.project
+            target_dir = linked.logical(Path(abs_path).resolve()).parent
+        else:
+            project_root = config.project_dir or find_project_dir(
+                config=config, cwd=Path(abs_path).parent
+            )
         effective_config = config_for_project(config, project_root)
 
     hits = enforce_secret_policy(
@@ -82,7 +91,7 @@ def update_content(
         ensure_write_allowed(
             config=effective_config,
             project_dir=project_root,
-            target_dir=Path(abs_path).parent,
+            target_dir=target_dir,
             content=new_content,
             allow_sensitive=allow_sensitive,
         )

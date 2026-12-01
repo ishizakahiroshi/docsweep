@@ -213,6 +213,46 @@ def test_save_drafts_overwrite_replaces(tmp_path):
     assert (target / "plan_x.md").read_text(encoding="utf-8") == "new"
 
 
+def _three_drafts() -> list[Draft]:
+    return [
+        Draft(id=f"d{i}", kind="plan", title=f"t{i}", body=f"# [計画] t{i}\n",
+              suggested_filename=f"plan_t{i}.md")
+        for i in (1, 2, 3)
+    ]
+
+
+def _fail_on_second_write(monkeypatch):
+    import docsweep.capture.service as service
+
+    real = service.write_atomic
+    calls = {"n": 0}
+
+    def flaky(path, text, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise OSError("synthetic write failure")
+        return real(path, text, **kwargs)
+
+    monkeypatch.setattr(service, "write_atomic", flaky)
+
+
+def test_save_drafts_reports_files_written_before_a_write_failure(tmp_path, monkeypatch):
+    """途中で書けなくなっても、書けた分を呼び出し側へ返す（再実行で _2 の重複を作らせない）。"""
+    from docsweep.capture.service import CaptureWriteError
+
+    cfg = load_config(explicit_roots=[str(tmp_path)], global_path=tmp_path / "no.yaml")
+    target = tmp_path / "out"
+    _fail_on_second_write(monkeypatch)
+
+    with pytest.raises(CaptureWriteError) as excinfo:
+        save_drafts(_three_drafts(), config=cfg, target_dir=target)
+
+    assert excinfo.value.partial == [target / "plan_t1.md"]
+    assert isinstance(excinfo.value, OSError)
+    assert (target / "plan_t1.md").is_file()
+    assert not (target / "plan_t2.md").exists()
+
+
 # ===================================================================
 # config 連携
 # ===================================================================

@@ -16,7 +16,7 @@ from fastapi.templating import Jinja2Templates
 
 from ...capture import extract_drafts, save_drafts
 from ...capture.models import Draft
-from ...capture.service import CaptureScopeError
+from ...capture.service import CaptureScopeError, CaptureWriteError
 from ...i18n import t
 from ...work_queue import resolve_work_target
 from ..security import check_token
@@ -112,6 +112,13 @@ def api_capture_save(
             target_dir=target,
             project_dir=project_root,
             allow_sensitive=allow_sensitive,
+        )
+    except CaptureWriteError as e:
+        # 途中で書けなくなっても、書けた分は保存済みとして返す（再実行で二重にしない）。
+        partial = [str(p) for p in e.partial]
+        return JSONResponse(
+            {"detail": str(e), "saved": partial, "count": len(partial)},
+            status_code=500,
         )
     except (CaptureScopeError, PermissionError, ValueError) as e:
         # 400 に落とす（403 でも良いが、入力の不正として 400 を選ぶ）。

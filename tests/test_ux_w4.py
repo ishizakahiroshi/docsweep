@@ -71,6 +71,35 @@ def test_demo_only_writes_inside_the_generated_project(tmp_path: Path) -> None:
     assert produced == expected
 
 
+def test_demo_refuses_an_existing_project_and_leaves_its_files_alone(tmp_path: Path) -> None:
+    """help の「既存には触らない」どおり、中身のある --dir には書かない。"""
+    from docsweep.cli import main
+    from docsweep.demo import DemoTargetNotEmptyError
+
+    project = tmp_path / "existing"
+    (project / "docs" / "local").mkdir(parents=True)
+    config = project / ".docsweep.yaml"
+    config.write_text("work_dir: docs/ai\n", encoding="utf-8")
+    plan = project / "docs" / "local" / "plan_search-relevance.md"
+    plan.write_text("# [計画] 利用者の文書\n", encoding="utf-8")
+
+    with pytest.raises(DemoTargetNotEmptyError):
+        build_demo(project, today=date(2026, 8, 30))
+    assert main(["demo", "--dir", str(project)]) == 2
+
+    assert config.read_text(encoding="utf-8") == "work_dir: docs/ai\n"
+    assert plan.read_text(encoding="utf-8") == "# [計画] 利用者の文書\n"
+    assert sorted(p.name for p in (project / "docs" / "local").iterdir()) == [plan.name]
+
+
+def test_demo_accepts_an_existing_empty_folder(tmp_path: Path) -> None:
+    target = tmp_path / "empty"
+    target.mkdir()
+    result = build_demo(target, today=date(2026, 8, 30))
+    assert result.created_dir is False
+    assert len(result.files) == 8
+
+
 # ===== P71: doc_links ========================================================
 
 
@@ -280,6 +309,39 @@ def test_corrupt_streak_file_falls_back_to_empty(tmp_path: Path) -> None:
     p = tmp_path / "streak.json"
     p.write_text("{{{ not json", encoding="utf-8")
     assert streak.current_streak(today=date(2026, 8, 30), path=p) == 0
+
+
+def test_archived_this_week_counts_only_moves_into_archive(tmp_path: Path) -> None:
+    """archive / promote / discard の行だけを数え、undo や状態・参照の書き換えは数えない。"""
+    from docsweep.config import load_config
+    from docsweep.services.archive import move_log_path
+
+    root = tmp_path / "dev"
+    root.mkdir()
+    cfg = load_config(explicit_roots=[str(root)], global_path=tmp_path / "no.yaml")
+    today = date(2026, 9, 2)  # 水曜。今週は 8/31（月）から
+    this_week = "2026-09-01T10:00:00+09:00"
+    last_week = "2026-08-28T10:00:00+09:00"
+    rows = [
+        {"op": "archive", "status": "done", "ts": this_week},
+        {"op": "archive", "status": "discarded", "ts": this_week},
+        {"op": "promote", "status": "done", "ts": this_week},
+        {"op": "discard", "status": "discarded", "ts": this_week},
+        {"op": "archive", "status": "done", "ts": last_week},
+        {"op": "restore", "status": "planned", "ts": this_week},
+        {"op": "state_rewrite", "status": None, "ts": this_week},
+        {"op": "state_restore", "status": None, "ts": this_week},
+        {"op": "move", "status": None, "ts": this_week},
+        {"op": "ref_rewrite", "status": None, "ts": this_week},
+    ]
+    log = move_log_path(root)
+    log.parent.mkdir(parents=True)
+    log.write_text(
+        "".join(json.dumps({**row, "project": "p", "src": "a", "dst": "b"}) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+
+    assert streak.archived_this_week(cfg, today=today) == 4
 
 
 def test_metrics_can_be_disabled_by_env(monkeypatch: pytest.MonkeyPatch) -> None:

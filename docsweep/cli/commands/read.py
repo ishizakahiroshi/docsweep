@@ -893,10 +893,14 @@ def cmd_demo(args: argparse.Namespace) -> int:
     """使い捨てサンプル project の生成（UX W4 / P70）。"""
     from pathlib import Path as _Path
 
-    from ...demo import build_demo, demo_json, render_demo
+    from ...demo import DemoTargetNotEmptyError, build_demo, demo_json, render_demo
 
     target = _Path(args.demo_dir) if getattr(args, "demo_dir", None) else None
-    result = build_demo(target)
+    try:
+        result = build_demo(target)
+    except (DemoTargetNotEmptyError, FileExistsError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     if getattr(args, "json", False):
         print(demo_json(result))
         return 0

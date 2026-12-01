@@ -200,6 +200,8 @@ def apply_decision(
                     error=str(e),
                 )
         # それ以外は (a) state を done に書換 → archive、または (b) 既に done なら素直に archive。
+        # docsweep_policy: never_archive はラベルだけ変えて archive へは移さない（sweep 等と同じ）。
+        keep = rec.docsweep_policy == "never_archive"
         try:
             if not dry_run:
                 # 1 件の判定を 1 バッチにして、``docsweep undo`` で直前の判定の移送とラベルを戻せる
@@ -215,9 +217,13 @@ def apply_decision(
                         batch_id=batch_id,
                     )
                     _update_frontmatter_status(path, "done", state_model=config.state_model)
-                archive_doc(doc, config, batch_id=batch_id)
+                if not keep:
+                    archive_doc(doc, config, batch_id=batch_id)
             return DecisionResult(
-                path=rec.path, decision=decision, action="relabel+archive", archived=True
+                path=rec.path,
+                decision=decision,
+                action="relabel" if keep else "relabel+archive",
+                archived=not keep,
             )
         except ValueError as e:
             return DecisionResult(
@@ -225,6 +231,7 @@ def apply_decision(
             )
 
     if decision == KEY_DISCARD:
+        keep = rec.docsweep_policy == "never_archive"
         try:
             if not dry_run:
                 if Action.DISCARD.value in rec.allowed_actions:
@@ -234,10 +241,12 @@ def apply_decision(
                     apply_action(
                         doc, Action.RELABEL.value, config, to="discarded", batch_id=batch_id
                     )
-                    archive_doc(doc, config, batch_id=batch_id)
+                    # never_archive はラベルだけ変えて archive へは移さない。
+                    if not keep:
+                        archive_doc(doc, config, batch_id=batch_id)
                 _update_frontmatter_status(path, "discarded", state_model=config.state_model)
             return DecisionResult(
-                path=rec.path, decision=decision, action=Action.DISCARD.value, archived=True
+                path=rec.path, decision=decision, action=Action.DISCARD.value, archived=not keep
             )
         except ValueError as e:
             return DecisionResult(

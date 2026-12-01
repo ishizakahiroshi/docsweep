@@ -258,10 +258,12 @@ zip 内の通常 md は frontmatter を Bundle 内だけ正規化し、`index.md
 frontmatter 不整合（空の type、lifecycle / docsweep_state の誤記、related で存在しない md 指定、
 review_status が許容外）をコミット時に止める hook を opt-in で配置できます。未知の type は
 OKF の許容範囲なので hook でも拒否しません。
-スクリプトは自身と同じ場所の `.githooks/docsweep-check.py` を `.git/hooks/pre-commit` へ、
+スクリプトは自身と同じ場所の `.githooks/docsweep-check.py` を git の hooks フォルダ
+（`git rev-parse --git-path hooks`。linked worktree でも共通のフォルダ）の `pre-commit` へ、
 hook の文言と見出しの語彙（日本語・英語）を持つ `.githooks/docsweep-check.i18n.json` を
 その隣へコピーするだけなので、パスはこのテンプレ一式（`install-hooks.*` + `.githooks/`）を
-置いた場所に読み替えてください:
+置いた場所に読み替えてください。`core.hooksPath` を設定済みのリポジトリでは置かずに止まり、
+そのフォルダの hook から呼ぶ方法を出します:
 
 ```bash
 # POSIX（例: docsweep リポジトリの templates/ を参照する場合）

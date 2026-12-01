@@ -521,11 +521,11 @@ def card_context(
     """作業開始パック: path の context 文字列を返す（UX W1 / P7）。"""
     from ...context import collect_context, render_context
     from ...secrets_guard import SensitiveContentError
-    from ..security import resolve_under_roots
+    from ..security import resolve_doc_path
 
     check_token(request, token, status_code=403, detail=t("web.invalid_token"))
     cfg = request.app.state.docsweep.config
-    resolved = resolve_under_roots(path, cfg.roots)
+    resolved = resolve_doc_path(path, cfg)
     if resolved is None:
         raise HTTPException(status_code=403, detail=t("web.path_out_of_scope_or_not_md"))
     # collect_context は scan の path 表記（posix 寄り）と一致させる
@@ -567,11 +567,11 @@ def card_raw(
     edit.js は textarea の初期値として原文（Markdown ソース）を必要とする。プレビュー用の
     ``/preview`` は HTML 変換済みなので、編集用には別口で生本文を返す。
     """
-    from ..security import resolve_under_roots
+    from ..security import resolve_doc_path
 
     check_token(request, token, status_code=403, detail=t("web.invalid_token"))
     cfg = request.app.state.docsweep.config
-    resolved = resolve_under_roots(path, cfg.roots)
+    resolved = resolve_doc_path(path, cfg)
     if resolved is None:
         raise HTTPException(status_code=403, detail=t("web.path_outside_roots"))
     if not resolved.is_file():
@@ -580,12 +580,15 @@ def card_raw(
         raise HTTPException(status_code=400, detail=t("web.only_md_readable"))
     try:
         text = resolved.open("r", encoding="utf-8", newline="").read()
+    except UnicodeDecodeError as e:
+        # UTF-8 で読めない文書は編集させない（編集ペインはこの応答を見て編集を閉じる）。
+        raise HTTPException(status_code=422, detail=t("web.not_utf8")) from e
     except OSError as e:
         raise HTTPException(status_code=500, detail=str(e)) from e
     from ...config import config_for_project
     from ...secrets_guard import SensitiveContentError, enforce_secret_policy
-    from ...work_queue import find_project_dir
-    project_root = find_project_dir(config=cfg, cwd=resolved.parent)
+    from ..security import project_dir_for_doc
+    project_root = project_dir_for_doc(resolved, cfg)
     effective_config = config_for_project(cfg, project_root)
     try:
         enforce_secret_policy(
@@ -614,12 +617,12 @@ def card_detail(
 
     C4 の詳細パネルがカード選択時に呼ぶ。frontmatter 無しファイルでも 200 で空値を返す。
     """
-    from ..security import resolve_under_roots
+    from ..security import resolve_doc_path
 
     check_token(request, token, status_code=403, detail=t("web.invalid_token"))
     state = request.app.state.docsweep
     cfg = state.config
-    resolved = resolve_under_roots(path, cfg.roots)
+    resolved = resolve_doc_path(path, cfg)
     if resolved is None:
         raise HTTPException(status_code=403, detail=t("web.path_outside_roots"))
     if not resolved.is_file():

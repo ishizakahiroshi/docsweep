@@ -203,8 +203,12 @@ def _format_value(field: str, value) -> str:
     return f"{field}: "
 
 
+# 書き換えるのは字下げ 0 の行（トップレベルのキー）だけ。入れ子の mapping・list の項目・
+# ブロック文字列（``notes: |``）の中の同名キーは必ず字下げされるので、ここで外れる。
+# 字下げ付きの行に当てると、読み側（safe_load でトップレベルだけを見る）と食い違い、
+# 入れ子の値を上書きしたままトップレベルの値は変わらない。
 _FIELD_LINE_TEMPLATE = (
-    r"^(?P<indent>[ \t]*){name}[ \t]*:[ \t]*"
+    r"^(?P<indent>){name}[ \t]*:[ \t]*"
     r"(?P<value>[^\r\n]*)(?P<eol>\r?\n|$)"
 )
 
@@ -273,7 +277,8 @@ def _replace_or_insert(
     """frontmatter 内の field 行を置換、無ければ frontmatter を新設・追記する。
 
     ``update_due._replace_or_insert_due`` のロジックをそのまま field 別に汎用化した。
-    リプレース時はインデント幅を保つ（ネストフィールド対応・通常は 0 幅）。
+    置き換えるのはトップレベル（字下げ 0）の行だけ。入れ子の同名キーには触らない。
+    書き換えた後にトップレベルの値が書いた値にならないときは ``FrontmatterValidationError``。
 
     ``block_items`` を渡すと、field が block-style list（``field:\\n  - a``）で書かれて
     いた場合に、拒否せず block-style のまま ``block_items`` へ書き直す。
@@ -283,38 +288,10 @@ def _replace_or_insert(
     line_re = _field_line_re(field)
     if fm:
         inner = fm.group(1)
-        m_line = line_re.search(inner)
-        if m_line is not None:
-            # 手書き block 記法（``field:\n  - a\n  - b``）検出: フロー記法前提の
-            # 行単位置換では継続行が孤立して YAML が壊れるので、書き換えを拒否する。
-            after = inner[m_line.end():]
-            next_line = after.splitlines()[0] if after else ""
-            indent = m_line.group("indent") or ""
-            eol = m_line.group("eol") or ""
-            if next_line and _BLOCK_LIST_CONTINUATION_RE.match(next_line):
-                block = (
-                    _block_list_end(inner, m_line.end())
-                    if block_items is not None and not (m_line.group("value") or "").strip()
-                    else None
-                )
-                if block is None:
-                    raise FrontmatterBlockStyleError(
-                        t("services_frontmatter.block_style_list", field=field, next_line=next_line)
-                    )
-                block_end, prefix = block
-                tail = inner[m_line.end():block_end]
-                trailing = tail[len(tail.rstrip("\r\n")):]
-                replacement = _block_list_text(
-                    field, block_items or [], indent=indent, prefix=prefix, eol=eol or "\n"
-                ) + trailing
-                new_inner = inner[: m_line.start()] + replacement + inner[block_end:]
-            else:
-                replacement = f"{indent}{new_yaml_line}{eol}"
-                new_inner = inner[: m_line.start()] + replacement + inner[m_line.end():]
-        else:
-            newline = _preferred_newline(parse_text)
-            sep = "" if not inner or inner.endswith(("\n", "\r")) else newline
-            new_inner = f"{inner}{sep}{new_yaml_line}"
+        new_inner, written = _rewrite_inner(
+            inner, field, new_yaml_line, line_re, block_items, _preferred_newline(parse_text)
+        )
+        _check_top_level_value(inner, new_inner, field, written)
         newline = _preferred_newline(parse_text[: fm.end()])
         return (
             f"{bom}---{newline}{new_inner}{newline}---{newline}"
@@ -322,6 +299,79 @@ def _replace_or_insert(
         )
     newline = _preferred_newline(parse_text)
     return f"{bom}---{newline}{new_yaml_line}{newline}---{newline}{parse_text}"
+
+
+def _check_top_level_value(inner_before: str, inner_after: str, field: str, written: str) -> None:
+    """書き換えた後の frontmatter で、トップレベルの ``field`` が書いた値になっているか確かめる。
+
+    元の frontmatter が YAML の mapping として読めたときだけ確かめる（読めない frontmatter は
+    これまでどおり行単位で扱う）。書いた値にならない（YAML が壊れた・別の行が効いている）なら
+    書き込まずに止める。
+    """
+    try:
+        before = yaml.safe_load(inner_before)
+    except yaml.YAMLError:
+        return
+    if before is not None and not isinstance(before, dict):
+        return
+    try:
+        after = yaml.safe_load(inner_after)
+        expected = yaml.safe_load(written)
+    except yaml.YAMLError:
+        after = expected = None
+    if (
+        isinstance(after, dict)
+        and isinstance(expected, dict)
+        and field in after
+        and after[field] == expected.get(field)
+    ):
+        return
+    raise FrontmatterValidationError(
+        t("services_frontmatter.top_level_rewrite_failed", field=field)
+    )
+
+
+def _rewrite_inner(
+    inner: str,
+    field: str,
+    new_yaml_line: str,
+    line_re: re.Pattern[str],
+    block_items: list[str] | None,
+    newline: str,
+) -> tuple[str, str]:
+    """frontmatter の中身を書き換えた結果と、書いた ``field`` の YAML 片を返す。
+
+    ``newline`` は行を追記するときの改行（文書の最初の改行にそろえる）。
+    """
+    m_line = line_re.search(inner)
+    if m_line is None:
+        sep = "" if not inner or inner.endswith(("\n", "\r")) else newline
+        return f"{inner}{sep}{new_yaml_line}", new_yaml_line
+    # 手書き block 記法（``field:\n  - a\n  - b``）検出: フロー記法前提の
+    # 行単位置換では継続行が孤立して YAML が壊れるので、書き換えを拒否する。
+    after = inner[m_line.end():]
+    next_line = after.splitlines()[0] if after else ""
+    indent = m_line.group("indent") or ""
+    eol = m_line.group("eol") or ""
+    if next_line and _BLOCK_LIST_CONTINUATION_RE.match(next_line):
+        block = (
+            _block_list_end(inner, m_line.end())
+            if block_items is not None and not (m_line.group("value") or "").strip()
+            else None
+        )
+        if block is None:
+            raise FrontmatterBlockStyleError(
+                t("services_frontmatter.block_style_list", field=field, next_line=next_line)
+            )
+        block_end, prefix = block
+        tail = inner[m_line.end():block_end]
+        trailing = tail[len(tail.rstrip("\r\n")):]
+        written = _block_list_text(
+            field, block_items or [], indent=indent, prefix=prefix, eol=eol or "\n"
+        )
+        return inner[: m_line.start()] + written + trailing + inner[block_end:], written
+    replacement = f"{indent}{new_yaml_line}{eol}"
+    return inner[: m_line.start()] + replacement + inner[m_line.end():], new_yaml_line
 
 
 def _remove_field(text: str, field: str) -> str:

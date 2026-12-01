@@ -289,6 +289,7 @@
   "js.help": "Keyboard shortcuts:\n  1-5 = change label (1=Planned 2=In Progress 3=Watching 4=Pending 5=Done; Discard via the bottom button)\n  d = +1 day / w = +1 week / m = +1 month / Shift+D = -1 day\n  a = select all cards on screen / Esc = close picker + clear selection\n  Tab = cycle cards / Ctrl+S = save the edit pane\n  Note: the state / due badges are display-only. Use the \"Change ▾\" / \"Due ▾\" buttons on each card.",
   "js.dnd_future_prompt": "Postpone until when? (YYYY-MM-DD or +1w / +1m)",
   "js.preview_failed": "Could not fetch the preview.",
+  "js.edit_unavailable": "The source could not be loaded, so this document cannot be edited here.",
   "js.saved_mtime": "Saved (mtime={0})",
   "js.save_conflict": "Save failed: another editor changed the same file (mtime conflict).\nRe-select the card to reload the latest version.",
   "js.save_failed": "Save failed: {0}",

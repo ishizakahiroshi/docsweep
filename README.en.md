@@ -444,6 +444,19 @@ then global config. A private queue is excluded from `export` by default, while 
 still see it even when Git ignores it. Secret warnings and JSON / UI output never include the content
 or a value fragment. Use `--allow-sensitive` only when explicitly necessary.
 
+If `work_dir` is a link to a folder outside the project, a Windows junction works as is. A symlink is
+trusted for `sweep` / `promote` / `undo` only when its target is listed in your own
+`~/.docsweep/config.yaml` (a project's `.docsweep.yaml` cannot declare it). Links to the filesystem
+root, your home folder, the project, a scan root, or an ancestor of them are never trusted.
+When the link target is outside every scan root, the board (Web UI) and MCP can open, edit, and relabel
+its documents only when the target is listed in `trusted_queue_dirs` (this applies to junctions too).
+
+```yaml
+# ~/.docsweep/config.yaml
+trusted_queue_dirs:
+  - ~/Drive/queues
+```
+
 Start with `python -m docsweep init`; then use `python -m docsweep inject` and
 `python -m docsweep new plan <topic>` in each project.
 

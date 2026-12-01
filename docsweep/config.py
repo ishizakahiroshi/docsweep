@@ -252,6 +252,18 @@ class Config:
     # config 層の解決結果を write/archive 側が再利用するためのメタデータ。
     project_dir: Path | None = None
     archive_dir_explicit: bool = False
+    # archive_dir が利用者自身の global config（~/.docsweep/config.yaml）に書かれていたか。
+    # project の .docsweep.yaml は clone した他人のものでありうるので、絶対パスや repo の外を
+    # 指す archive 先を許すのは global に書かれていたときだけにする。
+    archive_dir_from_global: bool = False
+    # types: が project の .docsweep.yaml から来たか（その types[].archive_dir も project の中に限る）。
+    types_from_project: bool = False
+    # 作業 queue を symlink で外へ出すときに信じる行き先。利用者自身の global config
+    # （~/.docsweep/config.yaml）の ``trusted_queue_dirs`` だけから読む（project の値は読まない）。
+    trusted_queue_dirs: list[Path] = field(default_factory=list)
+    # 利用者自身が決めた work_dir（global config の値、無ければ既定）。project の .docsweep.yaml の
+    # work_dir は入らない。None なら ``work_dir`` を使う（Config を直接組み立てた呼び出し側）。
+    work_dir_base: str | None = None
     archive_partition_explicit: bool = False
     release_tracking_explicit: bool = False
     work_dir_explicit: bool = False
@@ -441,7 +453,9 @@ def release_tracking_for_project(
     base = config.release_tracking_base or config.release_tracking
     project_cfg = _load_yaml(project_path / PROJECT_CONFIG_NAME)
     layer = _release_tracking_layer(
-        project_cfg.get("release_tracking"), source=project_path / PROJECT_CONFIG_NAME
+        project_cfg.get("release_tracking"),
+        source=project_path / PROJECT_CONFIG_NAME,
+        from_project=True,
     )
     return _resolve_release_tracking(base, layer)
 
@@ -505,6 +519,9 @@ def config_for_project(config: Config, project_dir: Path) -> Config:
         archive_partition=archive_partition_for_project(config, project_dir),
         archive_layout=archive_layout_for_project(config, project_dir),
         project_dir=Path(project_dir).resolve(),
+        work_dir_base=(
+            config.work_dir_base if config.work_dir_base is not None else config.work_dir
+        ),
         work_dir_explicit=(config.work_dir_explicit or "work_dir" in project_cfg),
         work_policy_explicit=(config.work_policy_explicit or "work_policy" in project_cfg),
     )
@@ -667,6 +684,18 @@ def _merge(base: dict, override: dict) -> dict:
     return out
 
 
+def _project_ledger_allowed(ledger: Path, project_base: Path, global_base: Path) -> bool:
+    """project の層が指す provenance 台帳を採ってよいか（.csv で、project か global の中）。"""
+    if ledger.suffix.lower() != ".csv":
+        return False
+    try:
+        real = ledger.resolve()
+        bases = [project_base.resolve(), global_base.resolve()]
+    except (OSError, RuntimeError):
+        return False
+    return any(real == base or real.is_relative_to(base) for base in bases)
+
+
 def _safe_bool(value: object, default: bool) -> bool:
     """設定値の bool を安全に読む（未知の表記は既定値へ戻す）。"""
     if isinstance(value, bool):
@@ -680,8 +709,18 @@ def _safe_bool(value: object, default: bool) -> bool:
     return default
 
 
-def _release_tracking_layer(raw: object, *, source: Path | None = None) -> dict[str, object]:
-    """Parse one ``release_tracking`` YAML layer without applying inheritance."""
+RELEASE_TAG_PATTERN_PRESETS = frozenset({"semver", "semver_no_v", "semver_optional_v"})
+
+
+def _release_tracking_layer(
+    raw: object, *, source: Path | None = None, from_project: bool = False
+) -> dict[str, object]:
+    """Parse one ``release_tracking`` YAML layer without applying inheritance.
+
+    ``from_project`` の層（project の ``.docsweep.yaml``。clone した他人のものでありうる）の
+    ``tag_pattern`` はプリセット名だけを受ける。任意の正規表現は照合に時間がかかる形を
+    書けるので、利用者自身の global config からだけ受ける。
+    """
     if raw is None:
         return {}
     if not isinstance(raw, Mapping):
@@ -706,6 +745,14 @@ def _release_tracking_layer(raw: object, *, source: Path | None = None) -> dict[
         if not pattern:
             raise ValueError(
                 t("config.release_tracking_tag_pattern_empty", source=source or "release_tracking")
+            )
+        if from_project and pattern.lower() not in RELEASE_TAG_PATTERN_PRESETS:
+            raise ValueError(
+                t(
+                    "config.release_tracking_tag_pattern_project_custom",
+                    source=source or "release_tracking",
+                    allowed=", ".join(sorted(RELEASE_TAG_PATTERN_PRESETS)),
+                )
             )
         parsed["tag_pattern"] = pattern
 
@@ -809,6 +856,16 @@ def _resolve_roots(values: list[str] | None, base_dir: Path) -> list[Path]:
     return roots
 
 
+def _global_trusted_queue_dirs(raw: object, base_dir: Path) -> list[Path]:
+    """global config の ``trusted_queue_dirs``（文字列 1 つか文字列の並び）を絶対パスにする。"""
+    if raw is None:
+        return []
+    values = [raw] if isinstance(raw, str) else raw
+    if not isinstance(values, (list, tuple)):
+        return []
+    return _resolve_roots([str(v) for v in values if isinstance(v, str) and v.strip()], base_dir)
+
+
 def load_config(
     *,
     project_dir: Path | None = None,
@@ -845,7 +902,7 @@ def load_config(
         _release_tracking_layer(g.get("release_tracking"), source=global_path),
     )
     project_release_layer = _release_tracking_layer(
-        project_cfg.get("release_tracking"), source=project_config_path
+        project_cfg.get("release_tracking"), source=project_config_path, from_project=True
     )
     release_tracking = _resolve_release_tracking(
         global_release_tracking, project_release_layer
@@ -1056,24 +1113,33 @@ def load_config(
     provenance_actor_key: str | None = None
     provenance_delegate_skill: str | None = None
 
-    for layer, layer_base in (
-        (g.get("provenance") or {}, global_path.parent),
-        (project_cfg.get("provenance") or {}, project_dir or Path.cwd()),
+    # project の .docsweep.yaml は clone した他人のものでありうる。project の層では
+    # 有効にすること・manager: docsweep にすることはできず（無効化と manager: repo への委譲だけ）、
+    # 台帳は project か global config のフォルダの中の .csv だけを指せる。
+    for layer, layer_base, from_global in (
+        (g.get("provenance") or {}, global_path.parent, True),
+        (project_cfg.get("provenance") or {}, project_dir or Path.cwd(), False),
     ):
         if not isinstance(layer, dict):
             continue
         if "enabled" in layer:
-            provenance_enabled = _safe_bool(layer.get("enabled"), provenance_enabled)
+            enabled_value = _safe_bool(layer.get("enabled"), provenance_enabled)
+            if from_global or not enabled_value:
+                provenance_enabled = enabled_value
         if layer.get("manager"):
             candidate = str(layer["manager"]).strip().lower()
-            if candidate in PROVENANCE_MANAGERS:
+            if candidate in PROVENANCE_MANAGERS and (from_global or candidate != "docsweep"):
                 provenance_manager = candidate
         if layer.get("ledger"):
             candidate_path = Path(os.path.expanduser(str(layer["ledger"])))
-            provenance_ledger = (
+            ledger_path = (
                 candidate_path if candidate_path.is_absolute()
                 else (Path(layer_base) / candidate_path).resolve()
             )
+            if from_global or _project_ledger_allowed(
+                ledger_path, Path(layer_base), global_path.parent
+            ):
+                provenance_ledger = ledger_path
         if "project_id" in layer:
             provenance_project_id = str(layer.get("project_id") or "").strip() or None
         if "actor_key" in layer:
@@ -1129,6 +1195,10 @@ def load_config(
         sources=sources,
         project_dir=project_dir.resolve() if project_dir is not None else None,
         archive_dir_explicit=("archive_dir" in g or "archive_dir" in project_cfg),
+        archive_dir_from_global=("archive_dir" in g and "archive_dir" not in project_cfg),
+        types_from_project=bool(project_cfg.get("types")),
+        trusted_queue_dirs=_global_trusted_queue_dirs(g.get("trusted_queue_dirs"), global_path.parent),
+        work_dir_base=str(g.get("work_dir") or DEFAULT_WORK_DIR).strip() or DEFAULT_WORK_DIR,
         archive_partition_explicit=("archive_partition" in g or "archive_partition" in project_cfg),
         lang_explicit=bool(g.get("lang") or project_cfg.get("lang")),
         release_tracking_explicit=("release_tracking" in g or "release_tracking" in project_cfg),
