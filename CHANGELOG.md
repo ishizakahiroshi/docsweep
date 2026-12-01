@@ -29,6 +29,7 @@
 - スキャンルートが複数のとき、`undo` が root の並び順で先の root のバッチを戻していたのを直した。いちばん新しく移したバッチを戻し、1 回の操作で複数の root をまたいで移した分は、全部の root でまとめて戻す。
 - `release close` が書いた `released_in` を、`undo` で移動と一緒に元へ戻すようにした。
 - `/api/cards/raw` が UTF-8 で読めない文書に 500 を返していたのを、422 と理由の文言にした。
+- Web UI の編集ペインで原文を読み込めなかった文書（秘密を含むので断られた・UTF-8 で読めない など）に、プレビューの文字列を入れて保存できていたのを直した。原文を読めたときだけ編集・保存でき、カードを素早く切り替えたときの古い応答は捨てる。Ctrl+S で本文を保存するのは、本文の編集欄にいるときだけにした。
 - MCP の `archive_done` に `paths` と `auto=True` を一緒に渡し、パスが全部弾かれたとき、全プロジェクトの完了・廃止分を移していたのを直した。何も移さず `errors` を返す。
 - `docsweep_policy: never_archive` の文書を、MCP の `archive_done` / `update_status`、Web の archive・一括 archive・ラベル変更、`triage --review` の「完了」「廃止」でも archive へ移さないようにした（`sweep` / `promote` / `apply` と同じ）。ラベルは変わり、移さなかった分は `skipped` に出る。
 - `release close` が `archive_refs.scope: repo` を見ていなかったのを直した。`sweep` と同じく、移す前に止める文書（`held`）を外し、repo 全体の参照を書き換え、移した後の検証（`verify`。dry-run では見込み）を返す。検証で問題が見つかったときの終了コードは 2。

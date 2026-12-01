@@ -8,6 +8,13 @@
   const TOKEN = document.body.dataset.token || "";
   let currentPath = null;
   let currentMtime = null;
+  // 生 MD を読めたときだけ true。読めなかった文書は保存しない（プレビューの文字列や
+  // 失敗の文言で本文を置き換えない）。
+  let editable = false;
+  // 読み込みの連番。カードを素早く切り替えたとき、古い応答を新しいカードに入れない。
+  let loadSeq = 0;
+  // 読み込んだ時点の原文（保存前の差分の基準）。
+  let originalContent = "";
 
   function $(sel) { return document.querySelector(sel); }
 
@@ -89,8 +96,18 @@
 
   async function loadEditPane(card) {
     if (!card) return;
+    const seq = ++loadSeq;
     currentPath = card.dataset.path;
     currentMtime = card.dataset.mtime;
+    // 読み込みが終わるまでは編集も保存もさせない。
+    editable = false;
+    originalContent = "";
+    const taInit = $(".ep-textarea");
+    if (taInit) {
+      taInit.value = "";
+      taInit.disabled = true;
+      taInit.placeholder = "";
+    }
     const pathLabel = $(".ep-path");
     if (pathLabel) pathLabel.textContent = currentPath;
     const workpackBtn = document.querySelector(".ep-workpack");
@@ -107,6 +124,8 @@
       loadRawContent(currentPath),
       loadDetail(currentPath),
     ]);
+    // 待っている間に別のカードが選ばれたら、この結果は捨てる。
+    if (seq !== loadSeq) return;
     fillOkfPane(detail);
     const previewEl = $(".ep-preview");
     if (previewEl) previewEl.innerHTML = html || ("<p>" + DS_T("preview_failed") + "</p>");
@@ -116,15 +135,17 @@
       if (raw && typeof raw.content === "string") {
         ta.value = raw.content;
         originalContent = raw.content;
+        editable = true;
+        ta.disabled = false;
         // raw の mtime を優先する（カードの dataset.mtime は board レンダリング時点・最新ではない）。
         if (raw.mtime) {
           currentMtime = String(raw.mtime);
           if (mtimeLabel) mtimeLabel.textContent = DS_T("mtime_label", currentMtime);
         }
-      } else if (previewEl) {
-        // フォールバック: raw が取れなければプレビューテキスト（保存はできるが構造劣化警告を出す）。
-        ta.value = previewEl.textContent || "";
-        originalContent = ta.value;
+      } else {
+        // 生 MD を取れなければ編集させない（プレビューの文字列で本文を置き換えない）。
+        ta.value = "";
+        ta.placeholder = DS_T("edit_unavailable");
       }
     }
   }
@@ -149,10 +170,8 @@
     return { changed: changed, text: lines.join("\n") };
   }
 
-  let originalContent = "";
-
   async function saveContent() {
-    if (!currentPath) return;
+    if (!currentPath || !editable) return;
     const ta = $(".ep-textarea");
     if (!ta) return;
     // 保存前 diff プレビュー（必須・P16）
@@ -281,9 +300,10 @@
 
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "S")) {
-      // 編集ペインがアクティブなときのみ反応（textarea / ep-* 領域内）。
-      const inEditor = e.target.closest && e.target.closest(".edit-pane");
-      if (inEditor) {
+      // 本文を保存するのは、編集タブが表示中で、フォーカスが本文の編集欄（.ep-editor）の中に
+      // あるときだけ（OKF の入力欄やタブのボタンからは本文を保存しない）。
+      const inEditor = e.target.closest && e.target.closest(".ep-editor");
+      if (inEditor && !inEditor.hidden) {
         e.preventDefault();
         saveContent();
       }

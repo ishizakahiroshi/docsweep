@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "3e49a3511963e0dbd390a674c0f3a9b83422bb66",
+    "commit": "42553f8fd3b73126fe4d50f6c050c8d0e984e6c4",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 428,
-    "analyzed": 284,
+    "discovered": 429,
+    "analyzed": 285,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 135,
@@ -7313,6 +7313,35 @@
         "summary": {
           "state": "value",
           "value": "docsweep doctor（UX W1 / P3）."
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_edit_pane_raw_guard.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "編集ペイン（edit.js）は、生 MD を読めたときだけ編集・保存できる。"
         },
         "authentication": {
           "state": "not_configured"
