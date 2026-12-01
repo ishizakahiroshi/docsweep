@@ -77,7 +77,7 @@ def test_unc_and_device_paths_are_detected(value):
     assert is_unc_or_device_path(value) is True
 
 
-@pytest.mark.parametrize("value", ["src/a.py", "C:/proj/a.py", "/home/u/a.py", "..\\a.py"])
+@pytest.mark.parametrize("value", ["src/a.py", "C:/proj/a.py", "/opt/proj/a.py", "..\\a.py"])
 def test_ordinary_paths_are_not_flagged(value):
     from docsweep.linkcheck import is_unc_or_device_path
 
