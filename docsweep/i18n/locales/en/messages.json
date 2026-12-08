@@ -239,6 +239,7 @@
   "okf_check.invalid_utf8": "Markdown must be UTF-8",
   "okf_check.read_error": "Cannot read a file in the Bundle",
   "provenance.invalid_value": "{field} cannot contain a newline or a value that is too long",
+  "provenance.model_source_required": "{fields} was given without the source of the model information. Also pass it (--ai-model-source for docsweep new, --model-source for provenance, or DOCSWEEP_AI_MODEL_SOURCE; one of orchestrator/runtime/cli/ui/user-reported). Stopped without writing anything, because a model value without its source cannot be recorded",
   "provenance.outside_project": "The target Markdown is outside the project: {path}",
   "provenance.disabled": "AI provenance is disabled. Check provenance.enabled=true / manager=docsweep in the config",
   "provenance.lock_timeout": "Timed out waiting for the provenance ledger lock: {path}",

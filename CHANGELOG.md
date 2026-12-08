@@ -69,6 +69,7 @@
 - プロジェクトの `.docsweep.yaml` の `archive_dir` に、絶対パスやプロジェクトの外を指す値を書くと、その文書は移さず失敗にする。プロジェクトの外へ移したいときは `~/.docsweep/config.yaml` の `archive_dir` に書く。
 - プロジェクトの `.docsweep.yaml` の `release_tracking.tag_pattern` に独自の正規表現を書くと、設定の誤りとして止まる。独自の正規表現を使うときは `~/.docsweep/config.yaml` に書く。
 - provenance は `~/.docsweep/config.yaml` でだけ有効にできる。プロジェクトの `.docsweep.yaml` では、無効にすること・`manager: repo` への委譲・台帳の場所の変更（そのプロジェクトか `~/.docsweep` の中の `.csv` だけ）ができる。
+- `new` と `provenance init` / `start` は、モデルの ID か表示名を渡したのに出どころ（`--ai-model-source` / `--model-source` / `DOCSWEEP_AI_MODEL_SOURCE`）が無いとき、何も書かずに止まる（終了コード 2）。これまでは、渡した値が警告だけで捨てられ、作成・実行のモデルが `unknown` のまま記録されていた。何も渡さないときは、今までどおり `unknown` で記録する。
 
 ## [0.9.1] - 2026-11-28
 

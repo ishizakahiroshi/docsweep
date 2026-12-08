@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "42553f8fd3b73126fe4d50f6c050c8d0e984e6c4",
+    "commit": "b6b382c40a88512bd392e74d74b5be5f3c4eec80",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 429,
-    "analyzed": 285,
+    "discovered": 430,
+    "analyzed": 286,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 135,
@@ -8241,6 +8241,35 @@
       "unresolved": []
     },
     {
+      "path": "tests/test_model_source_required.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "モデルの ID か表示名を渡したのに出どころ（model_source）が無いとき、黙って捨てずに止める。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
       "path": "tests/test_move_cli.py",
       "adapter": "python",
       "status": "analyzed",
@@ -9867,6 +9896,7 @@
   "table_gaps": {
     "files": [],
     "unresolved_count": 0,
+    "unknown_count": 0,
     "note": ""
   }
 }

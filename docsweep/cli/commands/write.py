@@ -812,12 +812,22 @@ def cmd_auto_triage(args: argparse.Namespace) -> int:
 
 def cmd_new(args: argparse.Namespace) -> int:
     from ...i18n import t
-    from ...provenance import AIMetadata, initialize_document
+    from ...provenance import AIMetadata, ProvenanceError, initialize_document, validate_model_source
     from ...provenance_hint import warn_if_unresolved
     from ...similar_guard import find_similar_open
     from ...templates_gen import new_doc, new_split_plans
     from ...work_queue import find_project_dir
 
+    # 最初の実行の対話（release tracking の設定を書く）より前に確かめ、止めるときは何も書かない
+    try:
+        validate_model_source(
+            model_id=getattr(args, "ai_model_id", None),
+            model_display=getattr(args, "ai_model_display", None),
+            model_source=getattr(args, "ai_model_source", None),
+        )
+    except ProvenanceError as exc:
+        print(exc, file=sys.stderr)
+        return 2
     if getattr(args, "project_dir", None):
         project_dir = Path(args.project_dir)
     else:

@@ -23,7 +23,7 @@
   "help.common.config_path": "グローバル config のパス",
   "help.common.target_md": "対象 md",
   "help.common.project_root_abs": "プロジェクト root の絶対パス",
-  "help.common.ai_model_id": "runtimeが報告したexact model ID",
+  "help.common.ai_model_id": "runtimeが報告したexact model ID（出どころの --ai-model-source / --model-source と一緒に渡す。無いと止まる）",
   "help.common.ai_model_display": "UI等で確認したmodel表示名",
   "help.common.actor_key": "AIを操作した人間の安定key",
   "help.scan._command": "スキャンして一覧表示（既定）",

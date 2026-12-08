@@ -239,6 +239,7 @@
   "okf_check.invalid_utf8": "Markdown は UTF-8 である必要があります",
   "okf_check.read_error": "Bundle 内のファイルを読み取れません",
   "provenance.invalid_value": "{field} に改行または長すぎる値は指定できません",
+  "provenance.model_source_required": "{fields} を渡すときは、モデル情報の出どころも渡してください（docsweep new は --ai-model-source、provenance は --model-source、環境変数なら DOCSWEEP_AI_MODEL_SOURCE。値は orchestrator/runtime/cli/ui/user-reported）。出どころが無いと渡した値を記録できないため、何も書かずに止めました",
   "provenance.outside_project": "対象MDがプロジェクト外です: {path}",
   "provenance.disabled": "AI provenance は無効です。config の provenance.enabled=true / manager=docsweep を確認してください",
   "provenance.lock_timeout": "provenance 台帳のlock取得がtimeoutしました: {path}",

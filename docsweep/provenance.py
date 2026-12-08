@@ -218,6 +218,11 @@ class AIMetadata:
     @classmethod
     def resolve(cls, *, actor_default: str | None = None, **overrides: str | None) -> AIMetadata:
         session_log = overrides.pop("session_log", None)
+        validate_model_source(
+            model_id=overrides.get("model_id"),
+            model_display=overrides.get("model_display"),
+            model_source=overrides.get("model_source"),
+        )
         values: dict[str, str] = {}
         for name, env_name in ENV_FIELDS.items():
             raw = overrides.get(name) or os.environ.get(env_name)
@@ -252,6 +257,36 @@ class AIMetadata:
         # Backfill path: the caller is filling in a document written earlier, so
         # the transcript of the current session is not this document's evidence.
         return cls(actor_key=_clean(actor_key or "unknown", "actor_key"))
+
+
+def validate_model_source(
+    *,
+    model_id: str | None = None,
+    model_display: str | None = None,
+    model_source: str | None = None,
+) -> None:
+    """Stop when a model ID or display name is given without the source of that information.
+
+    With ``model_source=unavailable`` the ID and display name are recorded as ``unknown``
+    (an unattributed model name is not evidence). A caller that passed ``--ai-model-id``
+    but forgot ``--ai-model-source`` used to have the value dropped behind a warning, so
+    the authoring record silently stayed ``unknown``. Values come from the arguments or,
+    when absent, from the same environment variables that ``AIMetadata.resolve`` reads.
+    """
+
+    def pick(value: str | None, name: str) -> str:
+        fallback = "unavailable" if name == "model_source" else "unknown"
+        return _clean(value or os.environ.get(ENV_FIELDS[name]) or fallback, name)
+
+    if pick(model_source, "model_source") != "unavailable":
+        return
+    given = [
+        name
+        for name, value in (("model_id", model_id), ("model_display", model_display))
+        if pick(value, name) != "unknown"
+    ]
+    if given:
+        raise ProvenanceError(t("provenance.model_source_required", fields=" / ".join(given)))
 
 
 def _clean(value: str, field: str) -> str:

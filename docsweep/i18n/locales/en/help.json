@@ -23,7 +23,7 @@
   "help.common.config_path": "Path to the global config",
   "help.common.target_md": "Target md file",
   "help.common.project_root_abs": "Absolute path of the project root",
-  "help.common.ai_model_id": "Exact model ID reported by the runtime",
+  "help.common.ai_model_id": "Exact model ID reported by the runtime (pass it with its source, --ai-model-source / --model-source; it stops without one)",
   "help.common.ai_model_display": "Model display name seen in the UI, etc.",
   "help.common.actor_key": "Stable key of the person who operated the AI",
   "help.scan._command": "Scan and list documents (default command)",
