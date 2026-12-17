@@ -14,22 +14,29 @@ permissions:
 
 jobs:
   test:
-    name: Test (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    name: Test (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.12"]
+        # コードに sys.platform / os.name の分岐があり、README も 3 OS の導入手順を
+        # 載せているので、3 OS で回す。
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        # requires-python の下限（3.10）と、setup-python で使える最新の安定版。
+        python-version: ["3.10", "3.15"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
 
       - name: Install package with dev extras
-        # resurrect は torch を引きずるので省く。watch は Windows 限定の watchdog なので省く。
-        run: pip install -e ".[dev,web,mcp,review]"
+        # resurrect は sentence-transformers（torch を引きずる GB 級）なので省く。
+        # watch の watchdog は Windows・macOS・Linux のどれでも入るので含める。
+        run: pip install -e ".[dev,web,mcp,review,watch]"
 
       - name: Run pytest
         run: pytest -q
