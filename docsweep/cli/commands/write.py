@@ -810,6 +810,42 @@ def cmd_auto_triage(args: argparse.Namespace) -> int:
     return 2
 
 
+def _provenance_start_command(path: Path, project_dir: Path, metadata) -> str:
+    """作った plan の C1 を始める前に打つ ``provenance start`` の 1 行を組む。
+
+    計画を作った直後に start を打たず、実装を commit した後に打つと、終わりの確かめ
+    （start より前の commit）で止まる。作った md の場所と、``new`` に渡した AI の値を
+    そのまま写すので、貼って C の番号だけ直せば打てる。分からない値（unknown）は付けない。
+    """
+    import shlex
+
+    # docs/local がジャンクションでも、リポの中の場所のまま書く（templates_gen と同じ理由）
+    path_abs = Path(os.path.abspath(os.path.normpath(os.fspath(path))))
+    project_abs = Path(os.path.abspath(os.path.normpath(os.fspath(project_dir))))
+    try:
+        rel = path_abs.relative_to(project_abs).as_posix()
+    except ValueError:
+        rel = str(path_abs)
+    parts = [
+        "docsweep", "provenance", "start",
+        "--project-dir", str(project_abs),
+        "--path", rel,
+        "--context", "C1",
+        "--role", "implementation",
+    ]
+    for flag, value in (
+        ("--agent", metadata.agent),
+        ("--runtime", metadata.runtime),
+        ("--provider", metadata.provider),
+        ("--model-id", metadata.model_id),
+        ("--model-display", metadata.model_display),
+        ("--model-source", metadata.model_source),
+    ):
+        if value and value not in ("unknown", "unavailable"):
+            parts += [flag, value]
+    return " ".join(shlex.quote(part) for part in parts)
+
+
 def cmd_new(args: argparse.Namespace) -> int:
     from ...i18n import t
     from ...provenance import AIMetadata, ProvenanceError, initialize_document, validate_model_source
@@ -974,6 +1010,12 @@ def cmd_new(args: argparse.Namespace) -> int:
                 print(t("cli_write.created", path=d.path))
         if any(result and result.get("status") == "delegated" for result in provenance_results):
             print(t("cli_write.provenance_delegated_repo"))
+        elif len(created) > 1 and provenance_results[1] is not None:
+            # 子の plan ごとに C を始める前に打つ。例として最初の子の 1 行を出す
+            print(t(
+                "cli_write.provenance_start_hint_split",
+                command=_provenance_start_command(created[1].path, project_dir, metadata),
+            ))
         return 0
     try:
         doc = new_doc(
@@ -1016,6 +1058,11 @@ def cmd_new(args: argparse.Namespace) -> int:
     if provenance_result and provenance_result.get("status") == "delegated":
         skill = provenance_result.get("delegate_skill") or t("cli_write.repo_skill")
         print(t("cli_write.provenance_delegated", skill=skill))
+    elif provenance_result is not None and args.type == "plan":
+        print(t(
+            "cli_write.provenance_start_hint",
+            command=_provenance_start_command(doc.path, project_dir, metadata),
+        ))
     return 0
 
 

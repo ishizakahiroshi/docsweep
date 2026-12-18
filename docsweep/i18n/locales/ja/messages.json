@@ -454,6 +454,8 @@
   "cli_write.created": "生成しました: {path}",
   "cli_write.created_due": "生成しました: {path} (due={due})",
   "cli_write.provenance_delegated_repo": "provenance: repo固有skillへ委譲しました（汎用台帳は未変更）",
+  "cli_write.provenance_start_hint": "次: C1 に手を付ける前に、作業の記録を始める（実装の後に打つと、終わりの確かめで止まる。C の番号は合わせて直す）:\n  {command}",
+  "cli_write.provenance_start_hint_split": "次: 子の plan の C に手を付ける前に、その md で作業の記録を始める（例は最初の子。実装の後に打つと、終わりの確かめで止まる）:\n  {command}",
   "cli_write.repo_skill": "repo固有skill",
   "cli_write.provenance_delegated": "provenance: {skill} へ委譲しました（汎用台帳は未変更）",
   "cli_write.target_release_dotdot": "target-release: path に '..' を含む指定はできません",

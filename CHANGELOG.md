@@ -8,6 +8,7 @@
 ### Added
 
 - `provenance check` が、context配分 で種別が done（旧表記 fix）なのに AI実行 の列が無いか空の C を警告するようにした。C を終えてから実行の記録を後で足す、を早く見つけるため。警告なので、既存の文書は不合格にならない。
+- `new` が plan を作った直後に、C1 を始める前に打つ `provenance start` の 1 行を表示するようにした。作った md の場所と、`new` に渡した `--ai-*` の値をそのまま写す（分からない値は付けない）。`--split` では最初の子の md を例にする。実装を終えてから start を打つと、終わりの確かめで止まるため。provenance が無効のときと、repo 固有の skill へ任せているときは出さない。
 - `provenance start` が、続けて打つ `finish` の形を表示し、`--json` では `finish_command` として返すようにした。`finish` は `--path` を受けないので、`start` の引数を写すと失敗していた。
 
 ### Security
