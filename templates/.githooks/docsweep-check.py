@@ -30,6 +30,7 @@ plan_* / bugfix_* / pending_* で始まる .md のみを対象にする。
 
 from __future__ import annotations
 
+import codecs
 import functools
 import glob
 import json
@@ -851,7 +852,28 @@ def _check_staged_privacy() -> tuple[list[str], list[str]]:
     return errors, warnings
 
 
+def _write_stderr_as_utf8_on_windows() -> None:
+    """Windows で stderr がコンソールでないとき、hook の文言を UTF-8 で書く。
+
+    git は hook に自分の stderr をそのまま渡す。Git Bash（mintty）や IDE の git 連携では
+    それがパイプで、UTF-8 モードでない Python はパイプへ ANSI コードページ（cp932 /
+    cp1252 など）で書く。受け取る側は git 自身の出力と同じ UTF-8 として読むので、cp932 では
+    日本語が文字化けし、cp1252 では ``\\u4e0d`` のような表記になって読めない。
+    コンソールへは Python が UTF-16 で書くので触らない。POSIX はロケールの文字コードに従う。
+    """
+    if sys.platform != "win32":
+        return
+    stream = sys.stderr
+    try:
+        if codecs.lookup(stream.encoding).name == "utf-8" or stream.isatty():
+            return
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    except (AttributeError, LookupError, OSError, TypeError, ValueError):
+        return
+
+
 def main(argv: list[str] | None = None) -> int:
+    _write_stderr_as_utf8_on_windows()
     try:
         return _main(argv)
     finally:

@@ -20,6 +20,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 
 HOOK = (
     Path(__file__).resolve().parents[1]
@@ -32,10 +34,15 @@ _JAPANESE_RE = re.compile(r"[　-ヿ㐀-䶿一-鿿＀-￯]")
 
 
 def _run(
-    args: list[Path], *, lang: str = "ja", hook: Path = HOOK
+    args: list[Path],
+    *,
+    lang: str = "ja",
+    hook: Path = HOOK,
+    extra_env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess:
     env = dict(os.environ)
     env["DOCSWEEP_LANG"] = lang
+    env.update(extra_env or {})
     return subprocess.run(
         [sys.executable, str(hook), *[str(a) for a in args]],
         capture_output=True, text=True, encoding="utf-8", env=env,
@@ -199,6 +206,28 @@ def test_hook_rejects_delegated_plan_without_c_detail(tmp_path: Path):
     )
 
     r = _run([p])
+
+    assert r.returncode == 1
+    assert "C 詳細" in r.stderr
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="UTF-8 へ切り替えるのは Windows だけ（POSIX はロケールに従う）")
+@pytest.mark.parametrize("pipe_encoding", ["cp1252", "cp932"])
+def test_hook_writes_utf8_to_a_non_utf8_pipe_on_windows(tmp_path: Path, pipe_encoding: str):
+    """UTF-8 モードでない Python は、パイプの stderr を ANSI コードページで書く。
+
+    その状態を PYTHONIOENCODING で作る（UTF-8 モードの Python でも同じ状態になる）。
+    Git Bash や IDE の git 連携は hook の stderr を UTF-8 で読むので、cp1252 では
+    ``\\u8a73`` のような表記に、cp932 では文字化けになっていた。
+    """
+    p = tmp_path / "plan_missing_detail.md"
+    p.write_text(
+        "---\ntype: plan\nstatus: draft\ndocsweep_delegation: external\n---\n"
+        "# [計画] missing\n",
+        encoding="utf-8",
+    )
+
+    r = _run([p], extra_env={"PYTHONIOENCODING": pipe_encoding})
 
     assert r.returncode == 1
     assert "C 詳細" in r.stderr
