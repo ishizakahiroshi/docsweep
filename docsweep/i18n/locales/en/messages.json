@@ -454,6 +454,8 @@
   "cli_write.created": "Created: {path}",
   "cli_write.created_due": "Created: {path} (due={due})",
   "cli_write.provenance_delegated_repo": "provenance: delegated to the repo-specific skill (general ledger unchanged)",
+  "cli_write.provenance_start_hint": "Next: before you start work on C1, start its execution record (starting it after the implementation fails the closeout check; change the C number as needed):\n  {command}",
+  "cli_write.provenance_start_hint_split": "Next: before you start work on a child plan's C, start its execution record in that md (the example uses the first child; starting it after the implementation fails the closeout check):\n  {command}",
   "cli_write.repo_skill": "the repo-specific skill",
   "cli_write.provenance_delegated": "provenance: delegated to {skill} (general ledger unchanged)",
   "cli_write.target_release_dotdot": "target-release: paths containing '..' are not allowed",
