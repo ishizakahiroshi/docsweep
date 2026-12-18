@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "c96e5888f55932b2fda71771dfc96c7a462a9880",
+    "commit": "60f8c710d07c125f7808a99446261017d2b02d56",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 431,
-    "analyzed": 286,
+    "discovered": 432,
+    "analyzed": 287,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 136,
@@ -8372,6 +8372,35 @@
         "summary": {
           "state": "value",
           "value": "``docsweep new`` の --project-dir 省略時の自動検出。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_notify_macos.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "notify の macOS 通知: 文書由来の文字列が AppleScript の文字列の外へ出ない。"
         },
         "authentication": {
           "state": "not_configured"
