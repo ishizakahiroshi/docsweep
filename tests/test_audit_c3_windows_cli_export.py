@@ -82,15 +82,19 @@ def test_ics_uid_is_stable_across_python_hash_seeds(tmp_path: Path):
         "---\ndue: 2026-08-23\n---\n# [計画] due\n",
     )
     repo = Path(__file__).resolve().parent.parent
-    script = (
-        "from pathlib import Path; "
-        "from docsweep.config import load_config; "
-        "from docsweep.ics_export import build_ics; "
-        f"print(build_ics(load_config(explicit_roots=[r'{root}'], "
-        "global_path=Path(r'" + str(root / "no-global.yaml") + "'))))"
-    )
     outputs: list[str] = []
     for seed in ("1", "2"):
+        # `docsweep ics` と同じく write_ics でファイルへ書く。標準出力へ print すると、
+        # 日本語の要約が子プロセスの出力の文字コード（Windows では cp1252 など）で落ちる。
+        out = tmp_path / f"seed-{seed}.ics"
+        script = (
+            "from pathlib import Path; "
+            "from docsweep.config import load_config; "
+            "from docsweep.ics_export import write_ics; "
+            f"write_ics(load_config(explicit_roots=[r'{root}'], "
+            "global_path=Path(r'" + str(root / "no-global.yaml") + "')), "
+            f"Path(r'{out}'))"
+        )
         env = os.environ.copy()
         env["PYTHONHASHSEED"] = seed
         env["PYTHONPATH"] = str(repo)
@@ -103,9 +107,10 @@ def test_ics_uid_is_stable_across_python_hash_seeds(tmp_path: Path):
             check=False,
         )
         assert proc.returncode == 0, proc.stderr
-        outputs.append(proc.stdout)
+        outputs.append(out.read_text(encoding="utf-8"))
 
     uids = [re.findall(r"^UID:(.+)$", output, flags=re.MULTILINE) for output in outputs]
+    assert uids[0]
     assert uids[0] == uids[1]
 
 
