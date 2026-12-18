@@ -5,8 +5,6 @@
 
 ## [Unreleased]
 
-## [0.9.2] - 2026-12-18
-
 ### Added
 
 - `provenance check` が、context配分 で種別が done（旧表記 fix）なのに AI実行 の列が無いか空の C を警告するようにした。C を終えてから実行の記録を後で足す、を早く見つけるため。警告なので、既存の文書は不合格にならない。
@@ -14,7 +12,6 @@
 
 ### Security
 
-- Windows の `notify` が、通知に出す文書のタイトルを PowerShell のスクリプトへ埋め込まず、環境変数で渡すようにした。
 - `undo` が、移動ログの行のうち、そのスキャンルート（か作業 queue の実体）の中の文書を指さない行を戻さないようにした。戻さなかった行は `failed` に出る。
 - プロジェクトの `.docsweep.yaml` から決まる archive 先を、そのプロジェクトか作業 queue の中に限った。
 - PyPI への公開を `v*` タグからだけにし、公開の前にタグ・`pyproject.toml` の版・CHANGELOG の節がそろっているかを確かめるようにした。
@@ -76,6 +73,12 @@
 - プロジェクトの `.docsweep.yaml` の `release_tracking.tag_pattern` に独自の正規表現を書くと、設定の誤りとして止まる。独自の正規表現を使うときは `~/.docsweep/config.yaml` に書く。
 - provenance は `~/.docsweep/config.yaml` でだけ有効にできる。プロジェクトの `.docsweep.yaml` では、無効にすること・`manager: repo` への委譲・台帳の場所の変更（そのプロジェクトか `~/.docsweep` の中の `.csv` だけ）ができる。
 - `new` と `provenance init` / `start` は、モデルの ID か表示名を渡したのに出どころ（`--ai-model-source` / `--model-source` / `DOCSWEEP_AI_MODEL_SOURCE`）が無いとき、何も書かずに止まる（終了コード 2）。これまでは、渡した値が警告だけで捨てられ、作成・実行のモデルが `unknown` のまま記録されていた。何も渡さないときは、今までどおり `unknown` で記録する。
+
+## [0.9.2] - 2026-12-18
+
+### Security
+
+- Windows の `notify` が、通知に出す文書のタイトルを PowerShell のスクリプトへ埋め込まず、環境変数で渡すようにした。
 
 ## [0.9.1] - 2026-11-28
 
