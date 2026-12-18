@@ -67,3 +67,28 @@ def test_cli_root_help_exits_zero():
     )
     assert proc.returncode == 0
     assert "usage" in proc.stdout.lower()
+
+
+@pytest.mark.parametrize("encoding", ["cp1252", "cp932"])
+def test_japanese_help_on_a_non_utf8_pipe_does_not_crash(encoding: str):
+    """``--help`` は parse_args の中で出るので、表現できない文字で traceback にしない。
+
+    UTF-8 モードでない Python（Windows の 3.14 以前）は、パイプへ OS の文字コードで書く。
+    日本語の help を cp1252 へ出すと、直す前は UnicodeEncodeError で exit 1 だった。
+    """
+    env = {
+        **os.environ,
+        "DOCSWEEP_LANG": "ja",
+        "NO_COLOR": "1",
+        "PYTHONIOENCODING": encoding,
+        "PYTHONUTF8": "0",
+    }
+    proc = subprocess.run(
+        [sys.executable, "-X", "utf8=0", "-m", "docsweep", "brief", "--help"],
+        capture_output=True,
+        timeout=10,
+        env=env,
+    )
+    assert proc.returncode == 0, proc.stderr.decode(encoding, errors="replace")
+    assert b"Traceback" not in proc.stderr
+    assert b"docsweep brief" in proc.stdout

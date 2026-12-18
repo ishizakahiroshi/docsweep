@@ -216,6 +216,10 @@ def main(argv: list[str] | None = None) -> int:
 def _main(raw: list[str]) -> int:
     from ..i18n import t
 
+    # argparse prints --help and usage errors inside parse_args, before the
+    # command runs, so soften the console encoding here as well; otherwise a
+    # Japanese help text on a cp1252 / cp932 pipe ends in a raw traceback.
+    _soften_console_encoding("--json" in raw)
     if raw and raw[0] not in _SUBCOMMANDS and raw[0] not in ("--version", "-h", "--help"):
         first = raw[0]
         # Keep the convenient ``docsweep <existing-directory>`` scan shorthand,
