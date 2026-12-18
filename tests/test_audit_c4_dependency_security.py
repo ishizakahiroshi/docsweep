@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+import re
 
 import pytest
 
@@ -34,8 +35,9 @@ def test_dependency_audit_workflow_is_scheduled_manual_and_read_only():
     assert "schedule:" in text
     assert "workflow_dispatch:" in text
     assert "permissions:\n  contents: read" in text
-    assert "actions/checkout@v4" in text
-    assert "actions/setup-python@v5" in text
+    # actions are pinned to a full commit SHA (Dependabot moves the pin and its version comment)
+    assert re.search(r"actions/checkout@[0-9a-f]{40} # v\d", text)
+    assert re.search(r"actions/setup-python@[0-9a-f]{40} # v\d", text)
     assert "ubuntu-24.04" in text
     assert "pip install -e \".[web,mcp,review]\"" in text
     assert "pip-audit --strict" in text

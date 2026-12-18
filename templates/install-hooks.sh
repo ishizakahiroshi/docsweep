@@ -16,6 +16,8 @@
 # 取り消したい場合:
 #   rm "$(git rev-parse --git-path hooks)/pre-commit" "$(git rev-parse --git-path hooks)/docsweep-check.i18n.json"
 set -euo pipefail
+# 変数のすぐ後に全角文字が続く所は ${VAR} と書く。macOS の /bin/bash や Latin-1 のロケールの
+# bash は、続く文字の 1 バイト目を変数名の一部として読み、set -u の「unbound variable」で止まる。
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$HERE/.githooks/docsweep-check.py"
@@ -37,7 +39,7 @@ fi
 
 HOOKS_PATH="$(git config --get core.hooksPath 2>/dev/null || true)"
 if [ -n "$HOOKS_PATH" ]; then
-    echo "error: このリポジトリは core.hooksPath（$HOOKS_PATH）を設定済みです。git はそのフォルダの hook だけを動かすので、ここには置きません。" >&2
+    echo "error: このリポジトリは core.hooksPath（${HOOKS_PATH}）を設定済みです。git はそのフォルダの hook だけを動かすので、ここには置きません。" >&2
     echo "  $SRC と $I18N_SRC をそのフォルダへコピーし、そのフォルダの pre-commit から次の 1 行で呼んでください:" >&2
     echo "    python3 \"$HOOKS_PATH/docsweep-check.py\" || exit 1" >&2
     exit 1
@@ -58,4 +60,4 @@ chmod +x "$DST"
 # hook は隣の辞書を読む（無いと 1 行出して止まる）。辞書は hook の版に合わせるだけなので上書きでよい。
 cp "$I18N_SRC" "$HOOKS_DIR/docsweep-check.i18n.json"
 echo "docsweep pre-commit hook を配置しました: $DST"
-echo "（取り消す場合: rm $DST）"
+echo "（取り消す場合: rm ${DST}）"

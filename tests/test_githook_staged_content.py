@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -411,6 +412,16 @@ def _installers() -> list[tuple[str, list[str]]]:
 
 _INSTALLERS = _installers()
 _INSTALLER_IDS = [kind for kind, _cmd in _INSTALLERS]
+
+
+def test_install_sh_braces_variables_followed_by_non_ascii():
+    """``$VAR）`` のように変数のすぐ後に全角文字が続くと、macOS の /bin/bash は続く文字の
+    1 バイト目を変数名に含めて読み、set -u で止まる。どの OS の CI でも見つかるよう字面で見る。
+    """
+    unbraced = re.compile(r"\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7f]")
+    lines = INSTALL_SH.read_text(encoding="utf-8").splitlines()
+    bad = [f"{number}: {line}" for number, line in enumerate(lines, 1) if unbraced.search(line)]
+    assert bad == []
 
 
 @pytest.mark.skipif(not _INSTALLERS, reason="neither Git Bash nor pwsh is available")
