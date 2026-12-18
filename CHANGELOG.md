@@ -59,6 +59,7 @@
 - 看板の「今週 archive した件数」が、archive を数えず `undo` などの行を数えていたのを直した。archive・promote・discard で archive へ移した件数を数える。
 - `docsweep ics` の終日予定の `DTEND` が `DTSTART` と同じ日になっていたのを、翌日にした（RFC 5545）。
 - Windows で、配布する pre-commit hook の文言が、Git Bash や IDE の git 連携で `不` のような表記や文字化けになっていたのを直した。UTF-8 モードでない Python は、パイプへ ANSI コードページ（cp1252 / cp932 など）で書いていた。stderr がコンソールでないときは UTF-8 で書く。
+- macOS の `/bin/bash` で `install-hooks.sh` を実行すると、`core.hooksPath` を設定済みのときの案内と、配置した後の最後の 1 行で「unbound variable」になり、終了コード 1 で止まっていたのを直した。
 
 ### Changed
 
