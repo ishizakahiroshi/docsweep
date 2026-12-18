@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-18
+
 ### Added
 
 - `provenance check` が、context配分 で種別が done（旧表記 fix）なのに AI実行 の列が無いか空の C を警告するようにした。C を終えてから実行の記録を後で足す、を早く見つけるため。警告なので、既存の文書は不合格にならない。
@@ -27,6 +29,7 @@
 - 配布する pre-commit hook（`templates/.githooks/docsweep-check.py`）が、作業ツリーではなく commit される中身（index）を検査するようにした。改名・複製した文書も対象にする。中身を読めないときは止める。中身は 1 本の git から 1 件ずつ読み、全部を一度にメモリへ溜めない。
 - hook が `work_dir` / `work_policy` / `secret_policy` を docsweep 本体と同じ順（プロジェクトの `.docsweep.yaml` → `~/.docsweep/config.yaml` → 既定）で解き、分からない `work_policy` を private として扱うようにした。PyYAML の無い環境で、行末コメントや字下げした入れ子の行を値に読んでいたのも直した。
 - `closeout-check` と `linkcheck` が、plan の「変更予定ファイル」に書かれた UNC パス（`\\host\share\...`）やデバイスパス（`\\?\...`）の存在を確かめず、`git log` にも渡さないようにした。Windows では存在の確認だけで相手のホストへ繋ぎ、利用者の資格情報で認証しようとしていた。`closeout-check` はプロジェクトの外のパスの存在も確かめず、`exists` を `null`（未確認）で返す。
+
 ### Fixed
 
 - `promote` と `apply --action promote|discard` が、archive 先を拒まれた文書のラベルを書き換えたままにしないようにした（移送先の確かめをラベルの書き換えより先に行う）。
