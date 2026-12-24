@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "40c069a9175818d31e4892a54f3e9ba3f915f67c",
+    "commit": "bc0342986703e87a1ac9ab9bce6c85f2be8b03df",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 440,
-    "analyzed": 295,
+    "discovered": 441,
+    "analyzed": 296,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 136,
@@ -7199,6 +7199,35 @@
         "summary": {
           "state": "value",
           "value": "Config の ``due:`` ブロック読み込みと既定値テスト。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_config_files_keep_comments.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "設定ファイルの 1 項目を書く操作が、利用者のコメントとほかの行を残すことの固定。"
         },
         "authentication": {
           "state": "not_configured"

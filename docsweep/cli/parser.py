@@ -6,7 +6,7 @@ import argparse
 from pathlib import Path
 
 from .. import __version__
-from ..config import SECRET_POLICIES, WORK_POLICIES, load_config
+from ..config import SECRET_POLICIES, WORK_POLICIES, ConfigError, load_config
 from ..i18n import SUPPORTED_LANGS, t
 
 
@@ -57,12 +57,17 @@ def _build_config(args: argparse.Namespace):
     explicit += list(getattr(args, "paths", None) or [])
     global_path = Path(args.config) if getattr(args, "config", None) else None
     project_dir = Path(args.project_dir) if getattr(args, "project_dir", None) else None
-    cfg = load_config(
-        project_dir=project_dir,
-        explicit_roots=explicit or None,
-        profile=getattr(args, "profile", None),
-        global_path=global_path,
-    )
+    try:
+        cfg = load_config(
+            project_dir=project_dir,
+            explicit_roots=explicit or None,
+            profile=getattr(args, "profile", None),
+            global_path=global_path,
+        )
+    except ConfigError:
+        raise
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from exc
     # --lang は表示言語だけを変える（main() が argv から先に読む）。cfg.lang は文書の言語なので
     # 上書きしない。設定で言語を決めていないときは Config.document_lang() が表示言語を使う。
     if getattr(args, "work_dir", None):

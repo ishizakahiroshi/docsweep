@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
 import sys
@@ -38,16 +39,20 @@ def _persist_release_tracking_choice(
     archive_group_by: str = "minor",
     archive_dir: str | None = None,
 ) -> None:
-    """Persist only the first-run release choice while preserving other YAML."""
+    """Persist only the first-run release choice while preserving other YAML and comments."""
     from ...i18n import t
+    from ...workspace_migration import _config_after_text_preserving
 
     config_path = project_dir / ".docsweep.yaml"
+    text = ""
     if config_path.is_file():
-        raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+        text = config_path.open("r", encoding="utf-8", newline="").read()
+        raw = yaml.safe_load(text) or {}
         if not isinstance(raw, dict):
             raise ValueError(t("cli_write.config_root_not_map", path=config_path))
     else:
         raw = {}
+    original = copy.deepcopy(raw)
     tracking = raw.get("release_tracking")
     tracking = dict(tracking) if isinstance(tracking, dict) else {}
     tracking["mode"] = mode
@@ -72,10 +77,10 @@ def _persist_release_tracking_choice(
         raw["archive_partition"] = "release"
         raw["archive_dir"] = archive_dir
     raw["release_tracking"] = tracking
-    write_atomic(
-        config_path,
-        yaml.safe_dump(raw, allow_unicode=True, sort_keys=False),
-    )
+    after = _config_after_text_preserving(text, original, raw, tracking_updates=tracking)
+    if after is None:
+        after = yaml.safe_dump(raw, allow_unicode=True, sort_keys=False)
+    write_atomic(config_path, after)
 
 
 def _first_run_release_setup(
