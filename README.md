@@ -103,15 +103,8 @@ python -m docsweep triage
 python -m docsweep serve --root D:\dev
 python -m docsweep mcp
 
-# MCP 登録例（~\.claude\mcp.json）— 絶対パスにすると Python 切替時も安定
-# {
-#   "mcpServers": {
-#     "docsweep": {
-#       "command": "C:\\Tools\\Python312\\python.exe",
-#       "args": ["-m", "docsweep", "mcp"]
-#     }
-#   }
-# }
+# Claude Code への登録（全プロジェクトで使う）。Python は絶対パスにすると、版を切り替えても動く
+claude mcp add --scope user docsweep -- "C:\Tools\Python312\python.exe" -m docsweep mcp
 # Python312 は実環境のバージョンに置換。確認: `where python` または `python -c "import sys; print(sys.executable)"`
 ```
 
@@ -133,15 +126,8 @@ python3 -m docsweep triage
 python3 -m docsweep serve --root ~/dev
 python3 -m docsweep mcp
 
-# MCP 登録例（~/.claude/mcp.json）
-# {
-#   "mcpServers": {
-#     "docsweep": {
-#       "command": "/opt/homebrew/bin/python3",
-#       "args": ["-m", "docsweep", "mcp"]
-#     }
-#   }
-# }
+# Claude Code への登録（全プロジェクトで使う）
+claude mcp add --scope user docsweep -- /opt/homebrew/bin/python3 -m docsweep mcp
 # 自環境の Python パスは `which python3` で確認
 ```
 
@@ -172,15 +158,8 @@ python3 -m docsweep triage
 python3 -m docsweep serve --root ~/dev
 python3 -m docsweep mcp
 
-# MCP 登録例（~/.claude/mcp.json）— venv 内 Python の絶対パスを指定する
-# {
-#   "mcpServers": {
-#     "docsweep": {
-#       "command": "/home/you/.venvs/docsweep/bin/python", doxguard: allow /home/you/; secrets-scan: allow
-#       "args": ["-m", "docsweep", "mcp"]
-#     }
-#   }
-# }
+# Claude Code への登録（全プロジェクトで使う）— venv 内 Python を指定する
+claude mcp add --scope user docsweep -- ~/.venvs/docsweep/bin/python -m docsweep mcp
 # 自環境の Python パスは `which python3` で確認
 ```
 
@@ -222,7 +201,7 @@ python -m docsweep cross --explain plan_x.md   # スコア内訳
 
 # 会話履歴から plan/bugfix/pending の草案を抽出（heuristic / LLM mock）
 python -m docsweep capture --from clipboard
-python -m docsweep capture --from file ./conv.md --save-all
+python -m docsweep capture --from file --file ./conv.md --save-all
 
 # plan の「変更予定ファイル」と実装実態の整合チェック
 python -m docsweep linkcheck --json
@@ -427,7 +406,7 @@ profiles:
     - ~/dev/works/clientB
   all:                          # python -m docsweep triage --profile all
     - ~/dev/github/public
-  - ~/dev/works
+    - ~/dev/works
 ```
 
 ワークスペース全体の release tracking を棚卸しするときは、グローバル設定へ探索 root と除外を
