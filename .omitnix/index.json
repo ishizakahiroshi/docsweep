@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "953fe4eea39780f6e79366be1c627b1d37986427",
+    "commit": "c926075b4338698fa11835b6916467350ed64a50",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 441,
-    "analyzed": 296,
+    "discovered": 442,
+    "analyzed": 297,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 136,
@@ -4451,6 +4451,10 @@
         {
           "code": "dynamic_endpoint",
           "detail": "the address of this request is a run-time value: url"
+        },
+        {
+          "code": "dynamic_endpoint",
+          "detail": "the address of this request is a run-time value: action === \"open\" ? \"/api/open\" : \"/api/reveal\""
         }
       ]
     },
@@ -6793,6 +6797,35 @@
         "summary": {
           "state": "value",
           "value": "v0.4.0 リリース前監査（未リリース新規分）で見つかった問題の回帰テスト。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_board_editor_keeps_text.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "看板の編集欄が、保存した項目・書きかけの本文・改行を黙って失わないことの固定。"
         },
         "authentication": {
           "state": "not_configured"
