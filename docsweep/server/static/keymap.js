@@ -474,16 +474,22 @@
     }
     const restored = (json && json.restored) || [];
     const failed = (json && json.failed) || [];
+    // archive した文書が手で消されていて、1 つ前の操作へ進んだ分。
+    const skipped = (json && json.skipped) || [];
+    const skippedNote = skipped.length
+      ? DS_T("undo_skipped_suffix", skipped.length, skipped.map((s) => basename(s.path)).join(", "))
+      : "";
     if (restored.length === 0 && failed.length > 0) {
-      showToast(DS_T("undo_failed", problemLines(failed)), { undoable: false });
+      showToast(DS_T("undo_failed", problemLines(failed)) + skippedNote, { undoable: false });
       return;
     }
     if (restored.length === 0) {
-      showToast(DS_T("undo_nothing"), { undoable: false });
+      showToast(DS_T("undo_nothing") + skippedNote, { undoable: false });
       return;
     }
     showToast(
-      DS_T("undo_restored", restored.length) + (failed.length ? DS_T("undo_restored_failed_suffix", failed.length) : ""),
+      DS_T("undo_restored", restored.length)
+        + (failed.length ? DS_T("undo_restored_failed_suffix", failed.length) : "") + skippedNote,
       { undoable: false, duration: 6000 }
     );
     reloadBoard();

@@ -648,6 +648,7 @@
   "cli_init.undo_restored": "batch {batch_id}: restored {count} files",
   "cli_init.undo_refs_restored": "Restored references in {count} documents:",
   "cli_init.undo_states_restored": "Restored {count} state fields:",
+  "cli_init.undo_skipped": "Skipped {count} document(s) that are no longer in the archive:",
   "cli_init.undo_failed": "{count} failed:",
   "cli_inject.dry_run_tag": " (dry-run)",
   "cli_inject.inject_result": "inject {project}{tag}: written={written} kept/unchanged={skipped}",

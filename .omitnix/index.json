@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "9dd81d8cfe4ed0e8f964e2e981c7e1fe8ee0fbd7",
+    "commit": "64eaf8083a50874a13e92dadf4b3eafd274d8165",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 444,
-    "analyzed": 299,
+    "discovered": 445,
+    "analyzed": 300,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 136,
@@ -9913,6 +9913,35 @@
         "summary": {
           "state": "value",
           "value": "undo は移動ログ（<root>/.docsweep/moves.jsonl）の記録をそのまま信じない。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_undo_skips_deleted.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "archive した文書が手で消されていても、undo がその手前で止まり続けないこと。"
         },
         "authentication": {
           "state": "not_configured"

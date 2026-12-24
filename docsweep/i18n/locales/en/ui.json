@@ -242,6 +242,7 @@
   "js.undo_failed": "Undo failed: {0}",
   "js.undo_nothing": "Nothing to undo (already restored, or no batch ID)",
   "js.undo_restored": "✓ Restored {0} file(s)",
+  "js.undo_skipped_suffix": " (skipped {0} no longer in the archive: {1})",
   "js.undo_restored_failed_suffix": " ({0} failed)",
   "js.work_pack_ok": "Copied to clipboard",
   "js.work_pack_fail": "Copy failed",

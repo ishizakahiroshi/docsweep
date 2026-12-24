@@ -648,6 +648,7 @@
   "cli_init.undo_restored": "batch {batch_id}: {count} 件を復元",
   "cli_init.undo_refs_restored": "参照を戻した文書 {count} 件:",
   "cli_init.undo_states_restored": "状態を戻した項目 {count} 件:",
+  "cli_init.undo_skipped": "archive に無いので戻せない文書を {count} 件飛ばしました:",
   "cli_init.undo_failed": "失敗 {count} 件:",
   "cli_inject.dry_run_tag": "（dry-run）",
   "cli_inject.inject_result": "inject {project}{tag}: 書込={written} 温存/不変={skipped}",
