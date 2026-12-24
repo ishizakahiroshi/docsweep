@@ -95,9 +95,8 @@ def _move_log_lock(root: Path) -> Iterator[BinaryIO]:
         if sys.platform == "win32":
             import msvcrt
 
-            if lock_file.seek(0, os.SEEK_END) == 0:
-                lock_file.write(b"\0")
-                lock_file.flush()
+            # 空のファイルのままでも先頭の 1 バイトを lock できる。先に 1 バイト書いておく形は、
+            # 同時に始めた相手がもう lock していると、その書き込みが Permission denied になる。
             lock_file.seek(0)
             msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
             try:

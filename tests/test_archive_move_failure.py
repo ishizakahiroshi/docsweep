@@ -89,3 +89,25 @@ def test_label_is_put_back_when_the_move_fails(project: Path, command: str) -> N
         args += ["--path", str(doc), "--action", "promote"]
     assert main([command, *args]) != 0
     assert doc.read_bytes() == before
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows の lock は、ほかからの書き込みも拒む")
+def test_lock_waits_when_another_process_has_just_created_the_lock_file(project: Path) -> None:
+    """相手が作ったばかりの空の lock を握っているとき、書き込みで落ちずに待つ。"""
+    import msvcrt
+    import threading
+
+    lock = project / ".docsweep/moves.lock"
+    lock.parent.mkdir()
+    with lock.open("a+b") as held:
+        msvcrt.locking(held.fileno(), msvcrt.LK_LOCK, 1)
+
+        def _release() -> None:
+            held.seek(0)
+            msvcrt.locking(held.fileno(), msvcrt.LK_UNLCK, 1)
+
+        timer = threading.Timer(0.2, _release)
+        timer.start()
+        with archive._move_log_lock(project):
+            pass
+        timer.join()
