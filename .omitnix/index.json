@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "399af5fae51fda9c7e82f8e3405b0d08bd8c2bd9",
+    "commit": "608f70cb34f1c45ff7fbb9d96771ff4b346791ad",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 438,
-    "analyzed": 293,
+    "discovered": 439,
+    "analyzed": 294,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 136,
@@ -7553,6 +7553,35 @@
         "summary": {
           "state": "value",
           "value": "`fix-conflict --prefer h1` が実際に H1 の値を書き戻すことの回帰テスト。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_frontmatter_comment_is_not_h1.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "frontmatter の中の ``# コメント`` を見出しと読まないことの固定。"
         },
         "authentication": {
           "state": "not_configured"

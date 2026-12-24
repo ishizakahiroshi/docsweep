@@ -24,7 +24,7 @@ from .config import (
     resolve_work_dir,
 )
 from . import archive_guard, move_refs
-from .detect import _H1_LABEL_RE, _H1_RE, mask_code_fences
+from .detect import _H1_LABEL_RE, find_h1
 from .i18n import t
 from .models import Action, Flag, FileRecord, MoveLogEntry
 from .queue_trust import trusted_queue_target
@@ -1200,7 +1200,7 @@ def relabel_file(path: Path, new_label: str, config: Config) -> bool:
     bom = "﻿" if text.startswith("﻿") else ""
     text = text[len(bom):]
     # マスクは長さを保つので、マスク版で得た start/end を原文 text にそのまま使える。
-    m = _H1_RE.search(mask_code_fences(text))
+    m = find_h1(text)
     if not m:
         return False
     captured = m.group(1)
