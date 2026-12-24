@@ -152,6 +152,29 @@ def test_queue_linked_outside_the_repository_still_sweeps(
     assert (notes / "archive/plan_x.md").is_file()
 
 
+@pytest.mark.parametrize("option", ["config", "flag"])
+def test_ignored_document_moves_to_an_archive_outside_the_repository(
+    repo: Path, tmp_path: Path, option: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """archive 先が作業ツリーの外なら、移しても git に拾われないので、ignore を理由に止めない。"""
+    (repo / ".gitignore").write_text("docs/local\n", encoding="utf-8")
+    (repo / "docs/GUIDE.md").write_text("guide\n", encoding="utf-8")
+    args = ["sweep", "--root", str(repo), "--json"]
+    if option == "flag":
+        (repo / ".docsweep.yaml").unlink()
+        args += ["--ref-scope", "repo"]
+    _commit(repo)
+    outside = tmp_path / "shelf"
+    config = tmp_path / "config.yaml"
+    config.write_text(f"archive_dir: '{outside.as_posix()}'\n", encoding="utf-8")
+    assert main([*args, "--config", str(config)]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload.get("held", []) == []
+    assert len(payload["moved"]) == 1
+    assert not (repo / DOC).exists()
+    assert len(list(outside.rglob("plan_x.md"))) == 1
+
+
 def test_ignored_paths_are_still_reported_next_to_outside_paths(
     repo: Path, tmp_path: Path
 ) -> None:

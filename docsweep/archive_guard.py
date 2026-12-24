@@ -221,6 +221,15 @@ def _git_dirty_keys(root: Path) -> set[str]:
     return keys
 
 
+def _worktree_rel(top: Path, path: Path) -> Path | None:
+    """link を辿った先の、作業ツリーの root からの相対パス（作業ツリーの外なら ``None``）。"""
+    try:
+        rel = Path(os.path.relpath(os.path.realpath(path), os.path.realpath(top)))
+    except ValueError:  # 別のドライブ
+        return None
+    return None if rel.parts[:1] == ("..",) else rel
+
+
 def _git_ignored(root: Path, candidates: list[Path]) -> set[str] | None:
     """``candidates`` のうち git の ignore に当たるものの照合キー（git でなければ ``None``）。"""
     toplevel = _git_toplevel(root)
@@ -228,18 +237,14 @@ def _git_ignored(root: Path, candidates: list[Path]) -> set[str] | None:
         return None
     # 作業ツリーの外のパス（docs/local を link で外へ出しているときなど）は ignore の対象でない。
     # 1 つでも渡すと git は全体を fatal にするので、link を辿った先で比べて外しておく。
-    top = Path(os.path.realpath(toplevel))
     rels: dict[str, Path] = {}
     for path in candidates:
-        try:
-            rel = Path(os.path.relpath(os.path.realpath(path), top))
-        except ValueError:  # 別のドライブ
-            continue
-        if rel.parts[:1] != ("..",):
+        rel = _worktree_rel(toplevel, path)
+        if rel is not None:
             rels[rel.as_posix()] = path
     if not rels:
         return set()
-    completed = _git(top, "check-ignore", "-z", "--stdin", stdin="\0".join(rels) + "\0")
+    completed = _git(toplevel, "check-ignore", "-z", "--stdin", stdin="\0".join(rels) + "\0")
     if completed is None or completed.returncode not in (0, 1):
         raise _git_failed(root, completed)
     return {_key(rels[rel]) for rel in completed.stdout.split("\0") if rel in rels}
@@ -397,9 +402,14 @@ def guard_moves(
         if _key(move.src) in dirty:
             hold(move, REASON_UNCOMMITTED)
     ignored = _git_ignored(paths.root, [p for move in moves for p in (move.src, move.dst)])
-    if ignored is not None:
+    if ignored:
+        toplevel = _git_toplevel(paths.root)
         for move in moves:
-            if _key(move.src) in ignored and _key(move.dst) not in ignored:
+            if _key(move.src) not in ignored or _key(move.dst) in ignored:
+                continue
+            # 作業ツリーの外へ出す文書（~/.docsweep/config.yaml の archive_dir が外を指すとき）は、
+            # git に拾われないので止めない。
+            if toplevel is not None and _worktree_rel(toplevel, move.dst) is not None:
                 hold(move, REASON_IGNORE_LOST)
 
     needles = move_refs._name_needles(moves)
