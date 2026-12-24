@@ -110,3 +110,70 @@ def test_symlink_that_leaves_the_repository_is_not_copied_in(repo: Path, tmp_pat
     main(["sweep", "--root", str(repo)])
     assert alias.is_symlink()
     assert outside.read_text(encoding="utf-8") == f"see {DOC}\n"
+
+
+@pytest.mark.parametrize("kind", ["symlink", "junction"])
+@pytest.mark.parametrize("option", ["config", "flag"])
+def test_queue_linked_outside_the_repository_still_sweeps(
+    tmp_path: Path, kind: str, option: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """作業フォルダを link でリポジトリの外へ出していても、外の文書は ignore の対象でないだけで移せる。"""
+    root = tmp_path / "app"
+    notes = tmp_path / "notes"
+    (root / "docs").mkdir(parents=True)
+    notes.mkdir()
+    link = root / "docs/local"
+    if kind == "junction":
+        if os.name != "nt":
+            pytest.skip("junction は Windows だけ")
+        subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(notes)], check=True, capture_output=True
+        )
+    else:
+        try:
+            os.symlink(notes, link, target_is_directory=True)
+        except OSError:
+            pytest.skip("symlink を作れない環境")
+    (root / ".gitignore").write_text("docs/local\n", encoding="utf-8")
+    args = ["sweep", "--root", str(root), "--json"]
+    if option == "config":
+        (root / ".docsweep.yaml").write_text("archive_refs:\n  scope: repo\n", encoding="utf-8")
+    else:
+        args += ["--ref-scope", "repo"]
+    trusted = tmp_path / "config.yaml"
+    trusted.write_text(f"trusted_queue_dirs:\n- '{notes.as_posix()}'\n", encoding="utf-8")
+    (notes / "plan_x.md").write_text("# [完了] x\n", encoding="utf-8")
+    _git(root, "init", "-q")
+    _commit(root)
+    assert main([*args, "--config", str(trusted)]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert len(payload["moved"]) == 1
+    assert payload["failed"] == []
+    assert (notes / "archive/plan_x.md").is_file()
+
+
+def test_ignored_paths_are_still_reported_next_to_outside_paths(
+    repo: Path, tmp_path: Path
+) -> None:
+    (repo / ".gitignore").write_text("docs/local/*.md\n", encoding="utf-8")
+    inside = repo / DOC
+    ignored = archive_guard._git_ignored(repo, [tmp_path / "outside.md", inside, repo / "docs/GUIDE.md"])
+    assert ignored == {archive_guard._key(inside)}
+    assert archive_guard._git_ignored(repo, [tmp_path / "outside.md"]) == set()
+
+
+def test_check_ignore_failure_inside_the_repository_still_stops(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _commit(repo)
+    real = archive_guard._git
+
+    def _broken(root, *args, **kwargs):
+        if args[0] != "check-ignore":
+            return real(root, *args, **kwargs)
+        return subprocess.CompletedProcess(args, 128, "", "fatal: broken")
+
+    monkeypatch.setattr(archive_guard, "_git", _broken)
+    assert main(["sweep", "--root", str(repo), "--json"]) != 0
+    assert json.loads(capsys.readouterr().out)["moved"] == []
+    assert (repo / DOC).is_file()

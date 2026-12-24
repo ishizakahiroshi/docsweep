@@ -223,17 +223,23 @@ def _git_dirty_keys(root: Path) -> set[str]:
 
 def _git_ignored(root: Path, candidates: list[Path]) -> set[str] | None:
     """``candidates`` のうち git の ignore に当たるものの照合キー（git でなければ ``None``）。"""
-    if _git_toplevel(root) is None:
+    toplevel = _git_toplevel(root)
+    if toplevel is None:
         return None
+    # 作業ツリーの外のパス（docs/local を link で外へ出しているときなど）は ignore の対象でない。
+    # 1 つでも渡すと git は全体を fatal にするので、link を辿った先で比べて外しておく。
+    top = Path(os.path.realpath(toplevel))
     rels: dict[str, Path] = {}
     for path in candidates:
         try:
-            rels[Path(os.path.relpath(path, root)).as_posix()] = path
-        except ValueError:
+            rel = Path(os.path.relpath(os.path.realpath(path), top))
+        except ValueError:  # 別のドライブ
             continue
+        if rel.parts[:1] != ("..",):
+            rels[rel.as_posix()] = path
     if not rels:
         return set()
-    completed = _git(root, "check-ignore", "-z", "--stdin", stdin="\0".join(rels) + "\0")
+    completed = _git(top, "check-ignore", "-z", "--stdin", stdin="\0".join(rels) + "\0")
     if completed is None or completed.returncode not in (0, 1):
         raise _git_failed(root, completed)
     return {_key(rels[rel]) for rel in completed.stdout.split("\0") if rel in rels}
