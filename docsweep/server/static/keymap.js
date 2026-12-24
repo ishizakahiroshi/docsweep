@@ -328,6 +328,7 @@
     if (e.target && e.target.id === "card-search") {
       currentQuery = e.target.value;
       applySearch();
+      updateBulkBar();
     }
   });
   document.addEventListener("change", (e) => {
@@ -361,6 +362,7 @@
       }
       card.classList.toggle("filter-hide", f !== "all" && !show);
     });
+    updateBulkBar();
   }, true);
 
   // fold open/close 記憶 + 静かな朝モード（P10）
@@ -505,11 +507,13 @@
     document.getElementById("board-body").innerHTML = await res.text();
     // 差し替え後に既存の選択を可能な範囲で復元する（path 基準で照合）。
     syncSelectionToCheckboxes();
-    updateBulkBar();
     // 検索クエリも再適用（DOM が差し替わったので filter を効かせ直す）
     applySearch();
+    updateBulkBar();
   }
   window.__docsweepReloadBoard = reloadBoard;
+  // 「今日は見ない」の表示を切り替えたとき（w4.js）に、件数を数え直す。
+  window.__docsweepUpdateBulkBar = () => updateBulkBar();
 
   // ⏻ サーバー停止（画面右上ボタン）。確認 → POST /api/shutdown → uvicorn が graceful 停止する。
   // 停止後は HTTP が落ちるためページは「サーバーを停止しました」と表示してリンクを止める。
@@ -543,13 +547,27 @@
     return Array.from(document.querySelectorAll(".card[data-path]")).map((el) => el.dataset.path);
   }
 
+  // 検索・チップ・snooze で画面に出ていないカードか（折りたたみを閉じているだけの分は含めない）。
+  function isFilteredOut(card) {
+    const snoozedAway = card.classList.contains("snoozed") && document.body.dataset.showSnoozed !== "1";
+    return card.hidden || card.classList.contains("filter-hide") || snoozedAway;
+  }
+
+  // 一括の対象にするカード。絞り込んだ人は見えている分だけを動かすつもりで押すので、見えない分は入れない。
+  function visibleCards(root) {
+    return Array.from((root || document).querySelectorAll(".card[data-path]"))
+      .filter((card) => !isFilteredOut(card));
+  }
+
+  function visibleCardPaths() {
+    return visibleCards().map((el) => el.dataset.path);
+  }
+
   function sectionCardPaths(section) {
-    // 列（.col[data-column]）or 折りたたみ（.fold[data-section]）配下のカード
-    const colEl = document.querySelector(`.col[data-column="${section}"]`);
-    if (colEl) return Array.from(colEl.querySelectorAll(".card[data-path]")).map((el) => el.dataset.path);
-    const foldEl = document.querySelector(`.fold[data-section="${section}"]`);
-    if (foldEl) return Array.from(foldEl.querySelectorAll(".card[data-path]")).map((el) => el.dataset.path);
-    return [];
+    // 列（.col[data-column]）or 折りたたみ（.fold[data-section]）配下の、見えているカード
+    const el = document.querySelector(`.col[data-column="${section}"]`)
+      || document.querySelector(`.fold[data-section="${section}"]`);
+    return el ? visibleCards(el).map((card) => card.dataset.path) : [];
   }
 
   function setSelected(path, on) {
@@ -625,10 +643,11 @@
     return counts;
   }
 
-  // 板面上の全プロジェクトを集計（名前順）
+  // 見えているカードと選択中のカードのプロジェクトを集計（名前順）
   function getAllProjectsSorted() {
     const counts = {};
     Array.from(document.querySelectorAll(".card[data-project]")).forEach((c) => {
+      if (isFilteredOut(c) && !selected.has(c.dataset.path)) return;
       const p = c.dataset.project;
       counts[p] = (counts[p] || 0) + 1;
     });
@@ -715,7 +734,8 @@
 
   function setProjectSelection(project, on) {
     const cards = Array.from(document.querySelectorAll(`.card[data-project="${cssEscape(project)}"]`));
-    cards.forEach((c) => setSelected(c.dataset.path, on));
+    // 選ぶのは見えているカードだけ。外すのは、隠れている分も含めて全部。
+    cards.filter((c) => !on || !isFilteredOut(c)).forEach((c) => setSelected(c.dataset.path, on));
     updateBulkBar();
   }
 
@@ -736,8 +756,8 @@
   }
   function selectProjectOnly(project) {
     // 該当プロジェクトだけに切替（カードの 📂 バッジクリック挙動）。再クリックで全解除のトグル。
-    const cards = Array.from(document.querySelectorAll(`.card[data-project="${cssEscape(project)}"]`));
-    const targetPaths = cards.map((c) => c.dataset.path);
+    const targetPaths = visibleCards()
+      .filter((c) => c.dataset.project === project).map((c) => c.dataset.path);
     if (targetPaths.length === 0) return;
     const allOn = targetPaths.every((p) => selected.has(p))
       && Array.from(selected).every((p) => targetPaths.includes(p));
@@ -752,7 +772,7 @@
     const bar = document.getElementById("bulk-bar");
     if (!bar) return;
     const n = selected.size;
-    const total = allCardPaths().length;
+    const total = visibleCardPaths().length;
     const nEl = document.getElementById("bulk-count-n");
     const totalEl = document.getElementById("bulk-total-n");
     if (nEl) nEl.textContent = String(n);
@@ -827,14 +847,6 @@
     return parts[parts.length - 1] || p;
   }
 
-  // 検索・チップ・snooze で画面に出ていないカードか（折りたたみを閉じているだけの分は含めない）。
-  function isFilteredOut(path) {
-    const card = document.querySelector(`.card[data-path="${cssEscape(path)}"]`);
-    if (!card) return false;
-    const snoozedAway = card.classList.contains("snoozed") && document.body.dataset.showSnoozed !== "1";
-    return card.hidden || card.classList.contains("filter-hide") || snoozedAway;
-  }
-
   async function runBulk(op, paths, params, opts) {
     opts = opts || {};
     if (!paths || paths.length === 0) {
@@ -853,7 +865,9 @@
     }
     const danger = (op === "status" && (params.state === "done" || params.state === "discarded")) || op === "archive";
     let head = DS_T(danger ? "confirm_danger" : "confirm_normal", paths.length, action);
-    const unseen = paths.filter(isFilteredOut).length;
+    // 1 枚ずつ選んだあとで絞り込んだカードは、選んだままにする。隠れている件数を見せる。
+    const seen = new Set(visibleCardPaths());
+    const unseen = paths.filter((p) => !seen.has(p)).length;
     if (unseen > 0) head += DS_T("confirm_unseen", unseen);
     const ok = await confirmDialog(head);
     if (!ok) return;
@@ -917,7 +931,7 @@
       runBulk(op, paths, params);
       return;
     }
-    // セクション一括「ラベル変更▾」: 列内全カードを対象に label_picker を出す
+    // セクション一括「ラベル変更▾」: 列内の見えているカードを対象に label_picker を出す
     const secLP = e.target.closest && e.target.closest("[data-action='section-open-label-picker']");
     if (secLP) {
       e.preventDefault();
@@ -998,7 +1012,7 @@
     if (bpOn) {
       e.preventDefault();
       e.stopPropagation();
-      Array.from(document.querySelectorAll(".card[data-path]")).forEach((c) => setSelected(c.dataset.path, true));
+      visibleCardPaths().forEach((p) => setSelected(p, true));
       updateBulkBar();
       return;
     }
@@ -1173,6 +1187,7 @@
     if (e.target.closest && e.target.closest("[data-action='search-clear']")) {
       e.preventDefault();
       setSearchQuery("");
+      updateBulkBar();
       const input = document.getElementById("card-search");
       if (input) input.focus();
       return;
@@ -1181,7 +1196,7 @@
     const ba = e.target.closest && e.target.closest("[data-action='bulk-select-all']");
     if (ba) {
       e.preventDefault();
-      const paths = allCardPaths();
+      const paths = visibleCardPaths();
       const allOn = paths.length > 0 && paths.every((p) => selected.has(p));
       paths.forEach((p) => setSelected(p, !allOn));
       updateBulkBar();
@@ -1450,10 +1465,10 @@
       if (opt) opt.click();
       return;
     }
-    // 'a' で画面全カード選択（カードフォーカス・ピッカー開いていないとき・トグル）
+    // 'a' で画面に見えている全カードを選択（カードフォーカス・ピッカー開いていないとき・トグル）
     if (e.key === "a" && !openPicker) {
       e.preventDefault();
-      const paths = allCardPaths();
+      const paths = visibleCardPaths();
       const allOn = paths.length > 0 && paths.every((p) => selected.has(p));
       paths.forEach((p) => setSelected(p, !allOn));
       updateBulkBar();

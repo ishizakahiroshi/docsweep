@@ -64,3 +64,20 @@ def test_failed_drop_is_reported() -> None:
     drop = _js("dnd.js").split('document.addEventListener("drop"')[1]
     assert len(re.findall(r"report\(\s*await postForm\(", drop)) == 3
     assert drop.count("postForm(") == 4 and "report(r1," in drop
+
+
+def test_bulk_actions_take_only_the_visible_cards() -> None:
+    """絞り込みで隠れているカードを、列の一括ボタン・全選択・プロジェクトでの選択に入れない。"""
+    js = _js("keymap.js")
+
+    def body(name: str) -> str:
+        return js.split(f"function {name}(", 1)[1].split("\n  }\n", 1)[0]
+
+    for hidden in ("card.hidden", '"filter-hide"', '"snoozed"', "showSnoozed"):
+        assert hidden in body("isFilteredOut")
+    assert "!isFilteredOut(card)" in body("visibleCards")
+    assert "visibleCards(" in body("sectionCardPaths") and "visibleCards(" in body("selectProjectOnly")
+    assert "isFilteredOut(" in body("setProjectSelection")
+    # 隠れたカードを含む一覧は、選択から「もう無いカード」を落とすときだけに使う。
+    assert js.count("allCardPaths()") == 2
+    assert "new Set(allCardPaths())" in body("syncSelectionToCheckboxes")
