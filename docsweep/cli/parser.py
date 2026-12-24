@@ -8,6 +8,7 @@ from pathlib import Path
 from .. import __version__
 from ..config import SECRET_POLICIES, WORK_POLICIES, ConfigError, load_config
 from ..i18n import SUPPORTED_LANGS, t
+from ..scan import limit_to_project
 
 
 def _add_lang_arg(p: argparse.ArgumentParser, *, nested: bool = False) -> None:
@@ -68,6 +69,13 @@ def _build_config(args: argparse.Namespace):
         raise
     except ValueError as exc:
         raise ConfigError(str(exc)) from exc
+    if project_dir is not None:
+        if not project_dir.is_dir():
+            # 打ち間違いを「対象なし」と答えない。
+            raise ConfigError(t("config.project_dir_not_dir", path=project_dir))
+        limit_to_project(
+            cfg, project_dir, explicit_roots=bool(explicit or getattr(args, "profile", None))
+        )
     # --lang は表示言語だけを変える（main() が argv から先に読む）。cfg.lang は文書の言語なので
     # 上書きしない。設定で言語を決めていないときは Config.document_lang() が表示言語を使う。
     if getattr(args, "work_dir", None):

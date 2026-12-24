@@ -165,8 +165,74 @@ def _project_archive_dirs(project_root: Path, config: Config) -> tuple[set[str],
     return skip, box_parents
 
 
-def scan_root(root: Path, config: Config) -> list[ScannedDoc]:
-    """1 つのスキャンルート配下を走査し ScannedDoc のリストを返す。"""
+def named_project_bases(config: Config) -> list[Path]:
+    """``--project-dir`` で名指しされたフォルダと、その作業 queue の実体。名指しが無ければ空。"""
+    named = config.only_project
+    if named is None:
+        return []
+    bases = [named.resolve()]
+    try:
+        queue = resolve_work_dir(named, project_work_settings(named, config)[0]).resolve()
+    except (OSError, RuntimeError, ValueError):
+        return bases
+    if not queue.is_relative_to(bases[0]):
+        bases.append(queue)
+    return bases
+
+
+def is_in_bases(value: str | Path, bases: list[Path]) -> bool:
+    try:
+        path = Path(value).resolve()
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return any(path.is_relative_to(base) for base in bases)
+
+
+def limit_to_project(config: Config, project_dir: Path, *, explicit_roots: bool) -> None:
+    """``--project-dir`` で名指しされたフォルダだけを対象にする。
+
+    スキャンルートは変えない（移動の記録と INDEX の場所が変わり、``--project-dir`` の無い ``undo`` で
+    戻せなくなるため）。設定の roots に入っていないフォルダだけは、それ自身をルートにする。
+    ``--root`` などで無関係な場所も明示されたときは、明示されたほうを対象にし、``--project-dir`` は
+    設定を読む場所としてだけ使う。
+    """
+    config.only_project = Path(os.path.abspath(project_dir))
+    if explicit_roots:
+        if _scan_starts(config):
+            return
+        bases = named_project_bases(config)
+        if not any(base.is_relative_to(Path(root).resolve()) for root in config.roots for base in bases):
+            config.only_project = None
+            return
+    elif any(start.is_relative_to(config.only_project.resolve()) for _root, start in _scan_starts(config)):
+        return
+    config.roots = [config.only_project.resolve()]
+
+
+def _scan_starts(config: Config) -> list[tuple[Path, Path]]:
+    """``(スキャンルート, 歩き始める場所)``。名指しされたフォルダと重ならないルートは入れない。
+
+    queue を共有フォルダへ link で出していて、その共有フォルダもルートに入っているときは、名指しされた
+    フォルダのほうから入る。実体の側から入ると、別のプロジェクトの文書と読んで archive 先を誤る。
+    """
+    roots = [Path(root).resolve() for root in config.roots]
+    bases = named_project_bases(config)
+    if not bases:
+        return [(root, root) for root in roots]
+    named = bases[0]
+    starts = [
+        (root, root if root.is_relative_to(named) else named)
+        for root in roots
+        if root.is_relative_to(named) or named.is_relative_to(root)
+    ]
+    return starts or [(root, root) for root in roots if is_in_bases(root, bases)]
+
+
+def scan_root(root: Path, config: Config, *, start: Path | None = None) -> list[ScannedDoc]:
+    """1 つのスキャンルート配下を走査し ScannedDoc のリストを返す。
+
+    ``start`` を渡すと、その中だけを歩く（プロジェクトの判定は ``root`` を渡したときと同じ）。
+    """
     root = root.resolve()
     if not root.is_dir():
         return []
@@ -210,7 +276,7 @@ def scan_root(root: Path, config: Config) -> list[ScannedDoc]:
         _add_project(declared)
     markers = set(config.project_markers)
     # followlinks=True でも、下の枝刈りで queue 以外の symlink を落とすので、降りる symlink は queue だけ。
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=True):
+    for dirpath, dirnames, filenames in os.walk(start or root, followlinks=True):
         cur = Path(dirpath)
         rel_dir = cur.relative_to(root).as_posix()
         if not markers.isdisjoint(dirnames) or not markers.isdisjoint(filenames):
@@ -525,8 +591,8 @@ def _build_doc(
 def scan(config: Config) -> list[ScannedDoc]:
     docs: list[ScannedDoc] = []
     seen: set[str] = set()
-    for root in config.roots:
-        for d in scan_root(root, config):
+    for root, start in _scan_starts(config):
+        for d in scan_root(root, config, start=start):
             if d.record.path in seen:
                 continue
             seen.add(d.record.path)

@@ -622,6 +622,9 @@ python -m docsweep scan --all --project docsweep --json
 
 # 「docsweep プロジェクトの俯瞰を圧縮 JSON で」
 python -m docsweep summary --project docsweep
+
+# 名前の代わりにフォルダで指定（その中の文書だけを対象にし、設定もそこの .docsweep.yaml から読む）
+python -m docsweep sweep --dry-run --project-dir ./many-ai-cli
 ```
 
 > 絞り込みは **スキャンルートを動かさず後段でフィルタ** します。各プロジェクトの `.gitignore`

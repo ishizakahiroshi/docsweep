@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "4ce2c7589648c5af1bc183a15dc852adc284a7bd",
+    "commit": "9dd81d8cfe4ed0e8f964e2e981c7e1fe8ee0fbd7",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 443,
-    "analyzed": 298,
+    "discovered": 444,
+    "analyzed": 299,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 136,
@@ -8869,6 +8869,35 @@
         "summary": {
           "state": "value",
           "value": "project の .docsweep.yaml の archive_dir は、その project の中だけを指せる。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_project_dir_scope.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "``--project-dir`` を付けたコマンドは、そのプロジェクトの文書だけを対象にする。"
         },
         "authentication": {
           "state": "not_configured"

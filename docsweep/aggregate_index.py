@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from .config import Config
@@ -149,7 +149,10 @@ def write_index(config: Config, result: ScanResult | None = None) -> tuple[Path,
 
     ``result`` を省くと、SQLite 索引ではなくいまのファイルを走査する。sweep の直後に呼ばれるので、
     索引（index-sync の時点の写し）から作ると、もう無いパスを書いてしまう。
+    INDEX は全プロジェクトの一覧なので、``--project-dir`` で対象を絞っていても全体から作る。
     """
+    if config.only_project is not None:
+        config, result = replace(config, only_project=None), None
     idx = build_index(config, result if result is not None else run_scan(config))
     out_dir = index_dir(config)
     out_dir.mkdir(parents=True, exist_ok=True)

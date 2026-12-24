@@ -508,6 +508,9 @@ python -m docsweep scan --all --project docsweep --json
 
 # "Compressed JSON overview of the docsweep project"
 python -m docsweep summary --project docsweep
+
+# Or point at the folder (only documents inside it are touched, and its .docsweep.yaml is read)
+python -m docsweep sweep --dry-run --project-dir ./many-ai-cli
 ```
 
 > The narrowing **keeps the scan roots fixed and filters afterwards**. Even if a project's

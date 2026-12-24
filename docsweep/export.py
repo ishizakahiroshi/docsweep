@@ -27,7 +27,7 @@ from .config import Config, config_for_project, project_work_settings, privacy_e
 from .engine import run_scan
 from .i18n import t
 from .okf import OkfProfile, bundled_okf_profile, load_okf_profile
-from .scan import linked_work_queues
+from .scan import is_in_bases, linked_work_queues, named_project_bases
 
 
 # docsweep 固定 type 集合と、それに当たる OKF の語。OKF v0.2 は type を登録制にしていないため、
@@ -184,6 +184,8 @@ def _gather_archive_files(config: Config) -> list[tuple[str, str, str, str]]:
                     seen.add(key)
                     found.append(item)
         entries.extend(found)
+    if bases := named_project_bases(config):
+        entries = [item for item in entries if is_in_bases(item[1], bases)]
     return entries
 
 

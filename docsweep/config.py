@@ -252,6 +252,9 @@ class Config:
     sources: list[Path] = field(default_factory=list)
     # config 層の解決結果を write/archive 側が再利用するためのメタデータ。
     project_dir: Path | None = None
+    # CLI の ``--project-dir`` で名指しされたフォルダ。設定すると、走査・移送・undo はこの中の
+    # 文書だけを対象にする（``project_dir`` は設定を読む場所で、対象は絞らない）。
+    only_project: Path | None = None
     archive_dir_explicit: bool = False
     # archive_dir が利用者自身の global config（~/.docsweep/config.yaml）に書かれていたか。
     # project の .docsweep.yaml は clone した他人のものでありうるので、絶対パスや repo の外を

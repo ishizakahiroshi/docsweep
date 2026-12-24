@@ -8,6 +8,7 @@
   "common.warning": "warning: {message}",
   "config.yaml_unreadable": "Cannot parse the YAML in {path}: {error}",
   "config.yaml_not_mapping": "{path} must be a mapping",
+  "config.project_dir_not_dir": "The --project-dir folder does not exist: {path}",
   "config.work_dir_not_relative": "work_dir must be a path relative to the project",
   "config.work_dir_outside_project": "work_dir points outside the project",
   "config.must_be_mapping": "must be a mapping",

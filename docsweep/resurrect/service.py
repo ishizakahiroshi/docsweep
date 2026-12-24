@@ -10,7 +10,7 @@ from ..config import Config
 from ..doc_vocab import heading_variants
 from ..engine import scan_records
 from ..models import FileRecord
-from ..scan import linked_work_queues
+from ..scan import is_in_bases, linked_work_queues, named_project_bases
 from .embedding import EmbeddingUnavailable, encode
 from .similarity import cosine_similarity, jaccard_similarity
 
@@ -95,6 +95,7 @@ def _walk_archive(config: Config) -> list[tuple[Path, str]]:
                 archive_dir_names.add(seg[-1])
 
     seen: set[str] = set()
+    bases = named_project_bases(config)
     for root in config.roots:
         root = Path(root).resolve()
         # rglob は queue のディレクトリ symlink の中へ降りない（junction は降りる）ので、
@@ -106,6 +107,8 @@ def _walk_archive(config: Config) -> list[tuple[Path, str]]:
                     if key in seen:
                         continue
                     seen.add(key)
+                    if bases and not is_in_bases(key, bases):
+                        continue
                     try:
                         text = md_path.read_text(encoding="utf-8", errors="replace")
                     except OSError:

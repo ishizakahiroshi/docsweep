@@ -8,6 +8,7 @@
   "common.warning": "警告: {message}",
   "config.yaml_unreadable": "{path} の YAML を読めません: {error}",
   "config.yaml_not_mapping": "{path} はマップ形式である必要があります",
+  "config.project_dir_not_dir": "--project-dir のフォルダがありません: {path}",
   "config.work_dir_not_relative": "work_dir はプロジェクト相対パスで指定してください",
   "config.work_dir_outside_project": "work_dir がプロジェクト外を指しています",
   "config.must_be_mapping": "マップ形式で指定してください",

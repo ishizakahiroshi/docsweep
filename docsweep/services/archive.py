@@ -54,7 +54,13 @@ from ..i18n import t
 from ..models import MoveLogEntry
 from ..provenance import follow_move_safely
 from ..queue_trust import trusted_queue_target
-from ..scan import ALWAYS_SKIP_DIRS, detect_project_root, work_dir_aliases
+from ..scan import (
+    ALWAYS_SKIP_DIRS,
+    detect_project_root,
+    is_in_bases,
+    named_project_bases,
+    work_dir_aliases,
+)
 from .status import (
     STATE_RESTORE_OP,
     STATE_REWRITE_OP,
@@ -671,8 +677,16 @@ def undo_last_batch(*, config: Config) -> UndoResult:
     result = UndoResult(batch_id=None)
     logs: list[tuple[Path, list[dict], list[tuple[dict, str]]]] = []
     candidates: list[tuple[bool, datetime | None, int, str]] = []
+    named = named_project_bases(config)
     for index, root in enumerate(config.roots):
         raw_entries = _read_log(root)
+        if named:
+            # ``--project-dir`` で名指しされたとき、ほかのプロジェクトの文書は戻さない。
+            raw_entries = [
+                e for e in raw_entries
+                if isinstance(e, dict)
+                and any(e.get(key) and is_in_bases(str(e[key]), named) for key in ("src", "dst"))
+            ]
         # 記録を信頼しない: 実行する行は、その root（か queue の実体）の中の文書だけを指す
         # docsweep の形の行に限る。外れた行はバッチ選びにも使わない（仕込まれた行が利用者の
         # 正規のバッチの undo を塞がないように）。

@@ -34,7 +34,15 @@ from .release import (
     release_archive_root,
     release_tag_exists,
 )
-from .scan import ScannedDoc, _build_doc, detect_project_root, scan, work_dir_aliases
+from .scan import (
+    ScannedDoc,
+    _build_doc,
+    detect_project_root,
+    is_in_bases,
+    named_project_bases,
+    scan,
+    work_dir_aliases,
+)
 from .services.status import (
     UpdateStatusResult,
     log_state_rewrite,
@@ -394,8 +402,8 @@ def scan_records(config: Config, *, project: str | None = None) -> list[FileReco
       2. 索引が空 / 無い / 例外 → ``run_scan(config).records`` にフォールバック（既存挙動）
 
     索引は作った時点の写しなので、そのまま信じない範囲が 3 つある。もう無いファイルは出さない。
-    索引に 1 件も無いスキャンルートと、``project`` で名指しされたのに索引に無いプロジェクトは、
-    0 件と答えずに走査する。
+    索引に 1 件も無いスキャンルートと、``project`` か ``--project-dir`` で名指しされたのに索引に無い
+    プロジェクトは、0 件と答えずに走査する。
 
     project: 指定するとその project_id の文書だけを返す。
     """
@@ -406,6 +414,12 @@ def scan_records(config: Config, *, project: str | None = None) -> list[FileReco
         recs = load_records_from_index(config)
         if recs is not None and project and not any(r.project == project for r in recs):
             recs = None
+        bases = named_project_bases(config)
+        if recs is not None and bases:
+            recs = [
+                r for r in recs
+                if is_in_bases(r.path, bases) or (r.project_root and is_in_bases(r.project_root, bases))
+            ] or None
         if recs is not None:
             all_recs = recs
             covering = _roots_of_records(all_recs, list(config.roots))
@@ -810,6 +824,15 @@ def _root_is_queue(project_root: Path, config: Config) -> str | None:
         work_dir = project_work_settings(project_root, config)[0]
     except (OSError, ValueError):
         return None
+    named = config.only_project
+    if named is not None and project_root != named.resolve():
+        # queue を link で外へ出していると、実体の名前は ``work_dir`` と違う。``--project-dir`` で
+        # 宣言元が分かるときは、その queue の実体と同じ場所かで見る。
+        try:
+            if resolve_work_dir(named, work_dir).resolve() == project_root.resolve():
+                return work_dir
+        except (OSError, RuntimeError, ValueError):
+            pass
     parts = [part for part in work_dir.replace("\\", "/").split("/") if part and part != "."]
     if not parts or len(project_root.parts) < len(parts):
         return None
