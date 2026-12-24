@@ -342,7 +342,13 @@ _BUILDERS = {"plan": _plan_body, "bugfix": _bugfix_body, "pending": _pending_bod
 def _filename(doc_type: str, topic: str) -> str:
     topic = topic.strip().lower().replace(" ", "-")
     # パス区切り（/ \）と親参照（..）を除去し、生成先ディレクトリ外への書き込みを防ぐ。
-    topic = re.split(r"[\\/]", topic)[-1].strip(". ") or "untitled"
+    topic = re.split(r"[\\/]", topic)[-1].strip(". ")
+    # ファイル名に使えない文字は全 OS で - にする。Windows の : は失敗にならず、0 バイトの
+    # ファイルの隠れた別ストリームへ本文が入る（一覧にも git にも出ない）。
+    safe = re.sub(r'[<>:"|?*\x00-\x1f]+-*', "-", topic)
+    if safe != topic:
+        topic = safe.strip("-. ")
+    topic = topic or "untitled"
     if doc_type == "bugfix":
         return f"bugfix_{topic}_{_today()}.md"
     return f"{doc_type}_{topic}.md"

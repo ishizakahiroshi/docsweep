@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "85d8de026516c210d871960fe03319d029e5c0f1",
+    "commit": "21bd33a0db6f00211848854c2bc4bf28740a1a15",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 434,
-    "analyzed": 289,
+    "discovered": 435,
+    "analyzed": 290,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 136,
@@ -8401,6 +8401,35 @@
         "summary": {
           "state": "value",
           "value": "``docsweep new`` が plan を作った直後に、C1 を始める前に打つ ``provenance start`` の 1 行を出す。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_new_topic_filename.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "topic に、ファイル名に使えない文字があっても、中身のある .md が 1 つできることの固定。"
         },
         "authentication": {
           "state": "not_configured"

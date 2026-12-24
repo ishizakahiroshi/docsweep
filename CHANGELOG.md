@@ -63,6 +63,7 @@
 - macOS の `/bin/bash` で `install-hooks.sh` を実行すると、`core.hooksPath` を設定済みのときの案内と、配置した後の最後の 1 行で「unbound variable」になり、終了コード 1 で止まっていたのを直した。
 - UTF-8 モードでない Python（Windows の 3.14 以前）で、日本語の `--help` を cp1252 などのパイプへ出すと `UnicodeEncodeError` で落ちていたのを直した。help は parse_args の中で出るので、コマンドの実行の前に出力を緩める箇所が効いていなかった。
 - プロジェクトの `.docsweep.yaml` で決めた archive 先が走査から除かれず、archive 済みの文書が `sweep` のたびに `plan_x_2.md`・`plan_x_2_2.md` と動き続けていたのを直した。版ごとの箱（`archive/v0.2.x`）を archive 先にしているときに、古い版の箱の文書が今の箱へ移っていたのと、archive の中の様子見の文書を `promote` が完了に変えていたのも直した。
+- `new` の topic に `:` などファイル名に使えない文字があると、Windows で「生成しました」と出るのに 0 バイトのファイルだけができていたのを直した。使えない文字はファイル名では `-` にし、タイトルには元の文字を残す。
 
 ### Changed
 
