@@ -111,3 +111,51 @@ def test_lock_waits_when_another_process_has_just_created_the_lock_file(project:
         with archive._move_log_lock(project):
             pass
         timer.join()
+
+
+@pytest.mark.parametrize("cross_volume", [False, True])
+def test_document_taken_by_another_process_leaves_no_empty_file(
+    project: Path, monkeypatch: pytest.MonkeyPatch, cross_volume: bool
+) -> None:
+    """同時に動いた sweep や人の手で元の文書が先に消えたとき、予約した空のファイルを残さない。"""
+    src = project / "docs/local/plan_x.md"
+    first = _doc(project / "docs/local/archive/plan_x.md")
+    before = first.read_bytes()
+    if cross_volume:
+
+        def _exdev(a, b):
+            raise OSError(errno.EXDEV, "cross-device")
+
+        monkeypatch.setattr(archive.os, "replace", _exdev)
+    with pytest.raises(FileNotFoundError):
+        archive.archive_file(
+            src=src, project_dir=project, archive_dir="docs/local/archive",
+            root=project, project="app", status="done",
+        )
+    assert _plans(project) == ["docs/local/archive/plan_x.md"]
+    assert first.read_bytes() == before
+
+
+def test_cross_volume_copy_is_kept_when_the_source_is_already_gone(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """写し終えたあとに元が消えていたら、写しが最後の 1 つなので消さない。"""
+    src = _doc(project / "docs/local/plan_x.md")
+    before = src.read_bytes()
+
+    def _exdev(a, b):
+        raise OSError(errno.EXDEV, "cross-device")
+
+    def _copy_then_source_vanishes(a, b):
+        Path(b).write_bytes(Path(a).read_bytes())
+        Path(a).unlink()
+        raise FileNotFoundError(errno.ENOENT, "already removed", a)
+
+    monkeypatch.setattr(archive.os, "replace", _exdev)
+    monkeypatch.setattr(archive.shutil, "move", _copy_then_source_vanishes)
+    with pytest.raises(FileNotFoundError):
+        archive.archive_file(
+            src=src, project_dir=project, archive_dir="docs/local/archive",
+            root=project, project="app", status="done",
+        )
+    assert (project / "docs/local/archive/plan_x.md").read_bytes() == before

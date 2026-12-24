@@ -135,8 +135,9 @@ def _move_into_reserved(src: Path, dst: Path) -> None:
                 raise
             shutil.move(str(src), str(dst))
     except Exception as exc:
-        # 予約した空のファイルと、途中までの写しを片付ける。元が残っているときだけ消す。
-        if not src.exists():
+        # 予約した空のファイルと、途中までの写しを片付ける。元が消えていて中身のある写しだけは、
+        # 最後の 1 つなので残す（空のままなら、ほかの操作が元を先に動かしただけなので消す）。
+        if not src.exists() and dst.exists() and dst.stat().st_size > 0:
             raise
         try:
             # 読み取り専用の文書の写しは、Windows では書き込み可に戻さないと消せない。
