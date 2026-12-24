@@ -38,6 +38,7 @@ from .scan import ScannedDoc, _build_doc, detect_project_root, scan, work_dir_al
 from .services.status import (
     UpdateStatusResult,
     log_state_rewrite,
+    revert_status_update,
     update_status,
     validate_state_transition,
 )
@@ -671,6 +672,7 @@ def promote_state(
         rec = doc.record
         if _is_held(rec, held_paths):
             continue
+        status_change: UpdateStatusResult | None = None
         try:
             project_dir, root = _project_dir_for(doc, config)
             # 種別と状態の組み合わせは dry-run でも検証する。ここを本実行だけに置くと、
@@ -680,9 +682,8 @@ def promote_state(
             # 移送先の検査はラベルを書き換える前に行う（移送先が拒まれた文書のラベルを
             # 変えたままにしない。変えたラベルは記録されず undo で戻せない）。
             archive_dir = _archive_dir_for(doc, config)
-            status_change: UpdateStatusResult | None = (
-                None if dry_run else _update_doc_state(doc, to_state, config)
-            )
+            if not dry_run:
+                status_change = _update_doc_state(doc, to_state, config)
             dst = archive_file(
                 src=Path(rec.path), project_dir=project_dir,
                 archive_dir=archive_dir, root=root,
@@ -690,7 +691,7 @@ def promote_state(
                 batch_id=batch_id,
             )
         except (OSError, UnicodeError, ValueError) as exc:
-            failed.append({"path": rec.path, "error": str(exc)})
+            failed.append({"path": rec.path, "error": _failed_move_error(exc, status_change)})
             continue
         if status_change is not None:
             # undo で場所と一緒にラベルも戻す（戻さないと次の sweep でまた移る）。
@@ -713,6 +714,20 @@ def promote_state(
         _preview_verify(plans, ref_moves, config) if dry_run else _verify(plans, ref_moves, config)
     )
     return batch
+
+
+def _failed_move_error(exc: Exception, status_change: UpdateStatusResult | None) -> str:
+    """移せなかった文書のラベルを元へ戻し、失敗の理由を返す。
+
+    ラベルだけが [完了] に変わって残ると、記録が無いので undo で戻せず、次の sweep で動いてしまう。
+    """
+    if status_change is None or not Path(status_change.path).is_file():
+        return str(exc)
+    try:
+        revert_status_update(status_change)
+    except (OSError, UnicodeError, ValueError) as revert_exc:
+        return t("engine.label_not_restored", error=exc, reason=revert_exc)
+    return str(exc)
 
 
 def _due_reached(rec: FileRecord) -> bool:
@@ -1094,11 +1109,14 @@ def apply_action(
                 doc, target_key, config, allow_type_override=allow_type_override
             )
         batch = None if dry_run else (batch_id or new_batch_id())
-        dst = archive_file(
-            src=path, project_dir=project_dir, archive_dir=archive_dir,
-            root=root, project=rec.project, status=target_key, op=action, dry_run=dry_run,
-            batch_id=batch,
-        )
+        try:
+            dst = archive_file(
+                src=path, project_dir=project_dir, archive_dir=archive_dir,
+                root=root, project=rec.project, status=target_key, op=action, dry_run=dry_run,
+                batch_id=batch,
+            )
+        except (OSError, UnicodeError, ValueError) as exc:
+            raise ValueError(_failed_move_error(exc, status_change)) from exc
         if status_change is not None:
             log_state_rewrite(root, rec.project, status_change, batch_id=batch)
         if not dry_run:

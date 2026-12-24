@@ -368,6 +368,14 @@ def log_state_restore(root: Path, project: str, entry: dict, *, batch_id: str) -
         )
 
 
+def revert_status_update(result: UpdateStatusResult) -> None:
+    """``update_status`` の直後の移送が失敗したとき、書き換えたラベルと状態を元へ戻す。"""
+    for field_name, before, after in reversed(state_rewrites(result)):
+        revert_state_rewrite(
+            {"src": result.path, "field": field_name, "before": before, "after": after}
+        )
+
+
 def revert_state_rewrite(entry: dict) -> None:
     """``state_rewrite`` の 1 行を書き戻す。
 
