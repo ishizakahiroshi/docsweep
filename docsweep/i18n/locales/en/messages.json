@@ -420,6 +420,7 @@
   "archive_guard.config_not_mapping": "archive_refs in {source} must be a mapping (keys and values)",
   "archive_guard.config_bad_scope": "archive_refs.scope in {source} cannot be {value} ({allowed})",
   "archive_guard.config_bad_list": "archive_refs.{key} in {source} must be a list of non-empty strings",
+  "archive_guard.git_unavailable": "git could not report the state of {path}, so nothing was moved (uncommitted changes cannot be protected): {detail}",
   "archive_guard.config_unknown_key": "Unknown key in archive_refs in {source}: {key} (scope / exclude / code_paths / rewrite_extensions)",
   "archive_guard.reason.referenced_by_code": "Referenced from code or settings (the reference would keep the old path)",
   "archive_guard.reason.referenced_by_unreadable": "Referenced from a file that is not readable as UTF-8 (cannot be rewritten)",

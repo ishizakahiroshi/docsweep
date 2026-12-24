@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "5c01e9a561f681a55f274b74804d8b212fc0722f",
+    "commit": "ab610ac0b7fb419c2b49da3142267cd24a5678b6",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 437,
-    "analyzed": 292,
+    "discovered": 438,
+    "analyzed": 293,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 136,
@@ -6349,6 +6349,35 @@
         "summary": {
           "state": "value",
           "value": "``archive_refs.scope: repo`` — repo 全体の参照の書き換え・移す前に止める仕組み・移した後の検証。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_archive_repo_scope_safety.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "``archive_refs.scope: repo`` で、git に確かめられないときと symlink のあるときの固定。"
         },
         "authentication": {
           "state": "not_configured"

@@ -752,6 +752,10 @@ def _iter_candidates(
     found: dict[str, Path] = {}
 
     def wanted(candidate: Path) -> bool:
+        # symlink は書き換えない。書くと link が切れて中身の写しになる（repo の外を指す link なら、
+        # 外の中身が repo に入る）。実体が範囲の中にあれば、実体のほうが 1 回だけ書き換わる。
+        if candidate.is_symlink():
+            return False
         if repo is None:
             return True
         key = _path_key(candidate)

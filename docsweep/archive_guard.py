@@ -163,9 +163,33 @@ def _git(root: Path, *args: str, stdin: str | None = None) -> subprocess.Complet
         return None
 
 
+def _in_repository(root: Path) -> bool:
+    """git を呼ばずに、``root`` が git の作業ツリーの中に見えるかを返す。"""
+    for folder in (root, *root.parents):
+        marker = folder / ".git"
+        # worktree / submodule の .git はファイル。空の .git フォルダは git の repo ではない。
+        if marker.is_file() or (marker / "HEAD").is_file():
+            return True
+    return False
+
+
+def _git_failed(root: Path, completed: subprocess.CompletedProcess | None) -> OSError:
+    detail = "" if completed is None else completed.stderr.strip().split("\n", 1)[0]
+    return OSError(
+        t("archive_guard.git_unavailable", path=root.as_posix(), detail=detail or "git")
+    )
+
+
 def _git_toplevel(root: Path) -> Path | None:
+    """git の作業ツリーの root（git でないフォルダは ``None``）。
+
+    git の作業ツリーなのに git が答えない（所有者が違うと拒む・時間切れなど）ときは例外にする。
+    「git でない」と同じに扱うと、未コミットの変更を守る仕組みが黙って外れる。
+    """
     completed = _git(root, "rev-parse", "--show-toplevel")
     if completed is None or completed.returncode != 0 or not completed.stdout.strip():
+        if _in_repository(root):
+            raise _git_failed(root, completed)
         return None
     return Path(completed.stdout.strip())
 
@@ -181,7 +205,7 @@ def _git_dirty_keys(root: Path) -> set[str]:
         return set()
     completed = _git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
     if completed is None or completed.returncode != 0:
-        return set()
+        raise _git_failed(root, completed)
     keys: set[str] = set()
     entries = completed.stdout.split("\0")
     index = 0
@@ -211,7 +235,7 @@ def _git_ignored(root: Path, candidates: list[Path]) -> set[str] | None:
         return set()
     completed = _git(root, "check-ignore", "-z", "--stdin", stdin="\0".join(rels) + "\0")
     if completed is None or completed.returncode not in (0, 1):
-        return None
+        raise _git_failed(root, completed)
     return {_key(rels[rel]) for rel in completed.stdout.split("\0") if rel in rels}
 
 
