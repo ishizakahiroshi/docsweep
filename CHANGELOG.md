@@ -71,6 +71,7 @@
 - `archive_refs.scope: repo` の参照の書き換えが、git で管理された symlink（`CLAUDE.md` を指す `AGENTS.md` など）を通常のファイルに置き換えていたのを直した。link はそのままにし、実体だけを書き換える。
 - Linux / macOS で、docsweep が書き換えた文書の権限が本人だけ（0600）に変わっていたのを直した。元の権限を保つ。
 - frontmatter の中の `# コメント` の行を見出しと読み、ラベルの変更でコメントのほうを書き換え、見出しだけで `[完了]` にしている文書を要修正にしていたのを直した。
+- `migrate-frontmatter --apply` が HTML の文書の先頭に YAML を差し込み、ページを壊していたのを直した。Markdown（`.md`）以外は `skipped` に理由つきで出す。
 
 ### Changed
 

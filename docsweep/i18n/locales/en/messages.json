@@ -341,6 +341,7 @@
   "notify.not_sent": "not sent",
   "bulk_confirm.required": "{count} items meet the bulk confirmation threshold of {threshold}. Enter {phrase!r} to confirm.",
   "migrate.read_failed": "Read failed: {error}",
+  "migrate.not_markdown": "frontmatter is only written to Markdown (.md) files",
   "migrate.frontmatter_yaml_invalid": "Cannot parse the frontmatter (invalid YAML)",
   "migrate.okf_complete": "The OKF frontmatter is already complete",
   "migrate.frontmatter_changed": "The frontmatter has changed (checked again; skipped)",

@@ -341,6 +341,7 @@
   "notify.not_sent": "送信していません",
   "bulk_confirm.required": "{count} 件は一括確認のしきい値 {threshold} 件以上です。確認のため {phrase!r} を入力してください。",
   "migrate.read_failed": "読み取り失敗: {error}",
+  "migrate.not_markdown": "frontmatter を書くのは Markdown（.md）だけです",
   "migrate.frontmatter_yaml_invalid": "frontmatter を解析できません（YAML 不正）",
   "migrate.okf_complete": "OKF frontmatter が揃っています",
   "migrate.frontmatter_changed": "frontmatter が変化しています（再検出・スキップ）",
