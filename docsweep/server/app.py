@@ -134,13 +134,16 @@ def create_app(
 
     @app.middleware("http")
     async def _token_cookie_exchange(request: Request, call_next):
-        """初回の正しい ``?token=`` を HttpOnly Cookie に交換して URL から除く。"""
+        """正しい ``?token=`` を HttpOnly Cookie に交換して URL から除く。
+
+        token は起動のたびに変わるので、前の起動の Cookie が残っていても入れ直す。
+        """
         query_token = request.query_params.get("token")
         cookie_token = request.cookies.get(TOKEN_COOKIE)
         if (
             query_token
-            and cookie_token is None
-            and secrets.compare_digest(query_token, state.token)
+            and secrets.compare_digest(query_token.encode(), state.token.encode())
+            and cookie_token != state.token
         ):
             if request.method in ("GET", "HEAD"):
                 from fastapi.responses import RedirectResponse

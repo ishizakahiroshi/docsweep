@@ -74,6 +74,7 @@
 - `migrate-frontmatter --apply` が HTML の文書の先頭に YAML を差し込み、ページを壊していたのを直した。Markdown（`.md`）以外は `skipped` に理由つきで出す。
 - `config user.name` と、`new` の最初のリリース管理の質問への回答が、設定ファイルのコメントを全部消していたのを直した。変えるキーの行だけを書き換える。
 - 無い名前の `--profile` や壊れた設定ファイルで、Python の Traceback が出ていたのを直した。理由だけを出して終了コード 2 で止まる。
+- `serve` を起動し直したあと、新しい初回 URL を開いても、前の起動の Cookie が残っているとブックマークの `/board` が 403 になっていたのを直した。
 
 ### Changed
 
