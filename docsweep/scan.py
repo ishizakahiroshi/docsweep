@@ -930,7 +930,12 @@ def sync_index(
                     allowed_actions = _json.dumps(rec.allowed_actions, ensure_ascii=False)
                     # 差分判定: 本文と mtime が不変でも、時間依存の classify 結果は更新する。
                     prev = existing.get(rel_path)
-                    if not full and prev and prev[0] is not None and abs(prev[0] - mtime) < 1e-6:
+                    # リポジトリごと移すと、本文も mtime も同じまま場所だけが変わる。
+                    prev_moved = prev is not None and prev[4] != rec.path
+                    if (
+                        not full and not prev_moved
+                        and prev and prev[0] is not None and abs(prev[0] - mtime) < 1e-6
+                    ):
                         if prev[2] != flags or prev[3] != allowed_actions:
                             conn.execute(
                                 "UPDATE files SET flags=?, allowed_actions=? WHERE project_id=? AND rel_path=?",
@@ -940,7 +945,7 @@ def sync_index(
                         continue
 
                     sha = _body_sha(doc.text)
-                    if not full and prev and prev[1] == sha:
+                    if not full and not prev_moved and prev and prev[1] == sha:
                         # mtime 変わっても body 未変化（touch のみ等）→ mtime と classify 結果だけ更新
                         conn.execute(
                             "UPDATE files SET mtime=?, flags=?, allowed_actions=? WHERE project_id=? AND rel_path=?",

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "21bd33a0db6f00211848854c2bc4bf28740a1a15",
+    "commit": "9ec140c15f838b3151546d2d317a98d7ca75200c",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 435,
-    "analyzed": 290,
+    "discovered": 436,
+    "analyzed": 291,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 136,
@@ -7943,6 +7943,35 @@
             "files",
             "projects"
           ]
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_index_staleness.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "索引（index-sync）を作ったあとに文書が動いても、一覧が古いままにならないことの固定。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
         },
         "writes": {
           "state": "none_observed",

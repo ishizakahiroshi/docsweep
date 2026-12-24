@@ -420,8 +420,9 @@ def build_server(config: Config):
     @mcp.tool(description=t("mcp.tool.index", langs=langs))
     def index() -> dict:
         """INDEX を書き出して集計を返す。"""
-        write_index(config)
-        return build_index(config).counts
+        result = run_scan(config)
+        write_index(config, result)
+        return build_index(config, result).counts
 
     @mcp.tool(description=t("mcp.tool.summary", langs=langs))
     def summary(project: str | None = None) -> str:

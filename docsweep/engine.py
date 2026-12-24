@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path, PureWindowsPath
 
@@ -347,12 +347,42 @@ def doc_for_path(path: Path, config: Config) -> ScannedDoc | None:
     return doc
 
 
-def _path_is_under(candidate: Path, root: Path) -> bool:
+def _roots_of_records(records: list[FileRecord], roots: list[Path]) -> list[set[int]]:
+    """各 record がどのスキャンルート（添字）の中かを返す。
+
+    queue を link で root の外へ出しているプロジェクトは、文書の実体が root の外にあるので、
+    プロジェクトの場所でも見る。``resolve()`` は遅いので、同じ場所は 1 回だけ引く。
+    """
+    resolved_roots = [Path(root).resolve() for root in roots]
+    seen: dict[str, set[int]] = {}
+
+    def covering(value: str) -> set[int]:
+        if value not in seen:
+            try:
+                path = Path(value).resolve()
+            except (OSError, RuntimeError, ValueError):
+                seen[value] = set()
+            else:
+                seen[value] = {
+                    index for index, root in enumerate(resolved_roots) if path.is_relative_to(root)
+                }
+        return seen[value]
+
+    return [
+        covering(rec.path) | (covering(rec.project_root) if rec.project_root else set())
+        for rec in records
+    ]
+
+
+def _is_gone(path: Path) -> bool:
+    """移した・消したと言い切れるときだけ True（一時的に読めないだけの文書は残す）。"""
     try:
-        candidate.resolve().relative_to(root.resolve())
-    except (OSError, ValueError, RuntimeError):
+        path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
         return False
-    return True
+    return False
 
 
 def scan_records(config: Config, *, project: str | None = None) -> list[FileRecord]:
@@ -362,32 +392,45 @@ def scan_records(config: Config, *, project: str | None = None) -> list[FileReco
       1. SQLite 索引（``~/.docsweep/index.db``）に登録済みなら索引から復元（高速）
       2. 索引が空 / 無い / 例外 → ``run_scan(config).records`` にフォールバック（既存挙動）
 
-    project: 指定すると索引クエリ時点で project_id で絞り込む（フォールバック時は呼び出し側
-    で絞る）。
+    索引は作った時点の写しなので、そのまま信じない範囲が 3 つある。もう無いファイルは出さない。
+    索引に 1 件も無いスキャンルートと、``project`` で名指しされたのに索引に無いプロジェクトは、
+    0 件と答えずに走査する。
+
+    project: 指定するとその project_id の文書だけを返す。
     """
     try:
         from .index import load_records_from_index
         from .excluded import filter_records_by_excluded
 
-        recs = load_records_from_index(config, project_filter=project)
+        recs = load_records_from_index(config)
+        if recs is not None and project and not any(r.project == project for r in recs):
+            recs = None
         if recs is not None:
+            all_recs = recs
+            covering = _roots_of_records(all_recs, list(config.roots))
+            in_scope = {id(rec) for rec, roots in zip(all_recs, covering, strict=True) if roots}
+            covered: set[int] = set().union(*covering)
             recs = filter_records_by_excluded(recs)
             # A shared/default index can contain records for another set of
             # roots.  Treat an entirely out-of-scope index as a cache miss so
             # commands such as fix-conflict fall back to the requested roots.
-            scoped: list[FileRecord] = []
-            for rec in recs:
-                candidate = Path(rec.path)
-                if any(
-                    _path_is_under(candidate, Path(root))
-                    for root in config.roots
-                ):
-                    scoped.append(rec)
+            scoped = [rec for rec in recs if id(rec) in in_scope]
             if recs and not scoped:
                 recs = None
             else:
-                recs = scoped
+                missing = [
+                    root for index, root in enumerate(config.roots) if index not in covered
+                ]
+                recs = [rec for rec in scoped if not _is_gone(Path(rec.path))]
+                if missing:
+                    known = {rec.path for rec in recs}
+                    recs += [
+                        rec for rec in run_scan(replace(config, roots=missing)).records
+                        if rec.path not in known
+                    ]
         if recs is not None:
+            if project:
+                recs = [rec for rec in recs if rec.project == project]
             _mark_sensitive_records(recs)
             return recs
     except Exception:
