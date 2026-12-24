@@ -426,3 +426,70 @@ def test_archive_done_rejects_path_outside_root(tmp_path: Path):
     res = _tools(server)["archive_done"](paths=[str(outside)])
     assert "errors" in res
     assert any(e.get("kind") == "path_scope" for e in res["errors"])
+
+
+# ------------------------------------------------------------------
+# 打ち間違えた対象を、成功と返さない
+# ------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("update_content", ("# [計画] new\n",)),
+        ("update_status", ("in-progress",)),
+        ("update_due", ("+1d",)),
+    ],
+)
+def test_missing_file_is_an_error_and_creates_nothing(tmp_path: Path, tool: str, args: tuple):
+    root, proj = _setup(tmp_path)
+    missing = proj / "docs" / "plan_typo.md"
+    res = _tools(build_server(_cfg(root)))[tool](str(missing), *args)
+    assert res["kind"] == "not_found"
+    assert not missing.exists()
+
+
+def test_set_project_enabled_accepts_a_project_name(tmp_path: Path, monkeypatch):
+    from docsweep import excluded
+
+    monkeypatch.setattr(excluded, "EXCLUDED_PATH", tmp_path / "excluded.json")
+    root, proj = _setup(tmp_path)
+    _write(proj / "plan_x.md", "# [計画] x\n")
+    tools = _tools(build_server(_cfg(root)))
+    res = tools["set_project_enabled"]("proj", False)
+    assert res["enabled"] is False
+    assert Path(res["root"]) == proj.resolve()
+    assert tools["scan"]() == []
+    assert tools["set_project_enabled"]("proj", True)["enabled"] is True
+    assert len(tools["scan"]()) == 1
+
+
+def test_set_project_enabled_rejects_an_unknown_name(tmp_path: Path, monkeypatch):
+    from docsweep import excluded
+
+    monkeypatch.setattr(excluded, "EXCLUDED_PATH", tmp_path / "excluded.json")
+    root, _proj = _setup(tmp_path)
+    res = _tools(build_server(_cfg(root)))["set_project_enabled"]("no-such-project", False)
+    assert res["kind"] == "unknown_project"
+    assert not (tmp_path / "excluded.json").exists()
+
+
+def test_cli_project_disable_uses_the_name_or_an_existing_folder(
+    tmp_path: Path, monkeypatch, capsys
+):
+    from docsweep import config as config_module
+    from docsweep import excluded
+    from docsweep.cli import main
+
+    root, proj = _setup(tmp_path)
+    _write(proj / "plan_x.md", "# [計画] x\n")
+    global_config = tmp_path / "config.yaml"
+    global_config.write_text(f"roots:\n- {root.as_posix()}\n", encoding="utf-8")
+    monkeypatch.setattr(config_module, "GLOBAL_CONFIG_PATH", global_config)
+    monkeypatch.setattr(excluded, "EXCLUDED_PATH", tmp_path / "excluded.json")
+    monkeypatch.chdir(tmp_path)
+    assert main(["project", "disable", "proj"]) == 0
+    assert excluded.load_excluded() == {proj.resolve().as_posix()}
+    assert main(["project", "enable", "dev/proj"]) == 0
+    assert excluded.load_excluded() == set()
+    assert main(["project", "disable", "no-such-project"]) == 2
+    assert excluded.load_excluded() == set()

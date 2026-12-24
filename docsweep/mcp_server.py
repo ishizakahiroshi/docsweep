@@ -125,6 +125,17 @@ def _resolve_or_error(path: str, config: Config) -> tuple[Path | None, dict | No
         return None, {"error": str(e), "path": path, "kind": "path_scope"}
 
 
+def _existing_or_error(path: str, config: Config) -> tuple[Path | None, dict | None]:
+    """``_resolve_or_error`` に加えて、ファイルがあることを確かめる。
+
+    既にある文書を書き換える tool 用。打ち間違えたパスに新しいファイルを作って成功と返さない。
+    """
+    resolved, err = _resolve_or_error(path, config)
+    if err is None and resolved is not None and not resolved.is_file():
+        return None, {"error": t("mcp_server.file_not_found", path=path), "path": path, "kind": "not_found"}
+    return resolved, err
+
+
 def build_server(config: Config):
     try:
         from mcp.server.fastmcp import FastMCP
@@ -235,13 +246,25 @@ def build_server(config: Config):
     @mcp.tool(description=t("mcp.tool.set_project_enabled", langs=langs))
     def set_project_enabled(root: str, enabled: bool = True) -> dict:
         """excluded.json への除外・復帰。"""
-        from .excluded import disable_project, enable_project, is_excluded
+        from .excluded import (
+            disable_project,
+            enable_project,
+            is_excluded,
+            resolve_project_root,
+        )
 
+        target = resolve_project_root(root, config)
+        if target is None:
+            return {
+                "error": t("excluded.unknown_project", value=root),
+                "root": root,
+                "kind": "unknown_project",
+            }
         if enabled:
-            enable_project(root)
+            enable_project(target)
         else:
-            disable_project(root)
-        return {"root": root, "enabled": not is_excluded(root)}
+            disable_project(target)
+        return {"root": target, "enabled": not is_excluded(target)}
 
     @mcp.tool(description=t("mcp.tool.route_intent", langs=langs))
     def route_intent(text: str) -> dict:
@@ -491,7 +514,7 @@ def build_server(config: Config):
         watching_days: int | None = None,
     ) -> dict:
         """H1 ラベルを書き換える（完了・廃止なら archive まで進める）。"""
-        resolved, err = _resolve_or_error(path, config)
+        resolved, err = _existing_or_error(path, config)
         if err is not None or resolved is None:
             return err or {"error": "unresolved_path", "path": path, "kind": "path_scope"}
         # 日本語ラベル → 内部 state key の解決（"計画" でも "planned" でも通す）。
@@ -540,7 +563,7 @@ def build_server(config: Config):
         expected_mtime: float | None = None,
     ) -> dict:
         """due を書き換えて postpone_count を増やす。"""
-        resolved, err = _resolve_or_error(path, config)
+        resolved, err = _existing_or_error(path, config)
         if err is not None or resolved is None:
             return err or {"error": "unresolved_path", "path": path, "kind": "path_scope"}
         project_root = _project_root_for(resolved, config)
@@ -575,7 +598,7 @@ def build_server(config: Config):
         allow_sensitive: bool = False,
     ) -> dict:
         """本文を全置換する（楽観ロック）。"""
-        resolved, err = _resolve_or_error(path, config)
+        resolved, err = _existing_or_error(path, config)
         if err is not None or resolved is None:
             return err or {"error": "unresolved_path", "path": path, "kind": "path_scope"}
         try:

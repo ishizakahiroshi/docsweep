@@ -3,7 +3,7 @@
   "mcp.tool.find": "自由検索。CLI ``docsweep find`` と同じ AND 契約で target_release も絞る。",
   "mcp.tool.set_target_release": "既存 MD の target_release だけを原子的に更新する（設定は変更しない）。",
   "mcp.tool.list_projects": "プロジェクト一覧と有効/除外状態（UX W2 / P39）。",
-  "mcp.tool.set_project_enabled": "プロジェクトを看板/scan から除外（enabled=False）または復帰。",
+  "mcp.tool.set_project_enabled": "プロジェクトを看板/scan から除外（enabled=False）または復帰。\n\n``root`` はプロジェクト root の絶対パスか、一意なプロジェクト名（``list_projects`` で確認）。",
   "mcp.tool.route_intent": "自然言語の意図を docsweep サブコマンドへマップする（UX W2 / P28）。\n\n典型: 「昨日何やった」「今日の続き」「看板開いて」「undo」",
   "mcp.tool.doctor": "環境ヘルスチェック（config / roots / index / inject）。CLI ``docsweep doctor`` と同一。",
   "mcp.tool.day": "1 日の開閉。phase は open（朝）または close（夜）。",
