@@ -31,6 +31,15 @@
     return { ok: res.ok, status: res.status, json: await safeJson(res) };
   }
 
+  // 端末の日付を YYYY-MM-DD で返す。toISOString() は UTC の日付なので、日本では午前 9 時まで
+  // 昨日になる。
+  function localIsoDate(offsetDays) {
+    const d = new Date();
+    d.setDate(d.getDate() + (offsetDays || 0));
+    const pad = (n) => String(n).padStart(2, "0");
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  }
+
   async function safeJson(res) {
     try { return await res.json(); } catch (e) { return null; }
   }
@@ -198,8 +207,7 @@
     const count = document.getElementById("bulk-due-count");
     if (!dlg || !input) return Promise.resolve(null);
     // 初期値: 今日（+0 日）を提示。ユーザーは日付ピッカーで変える。
-    const today = new Date();
-    input.value = today.toISOString().slice(0, 10);
+    input.value = localIsoDate(0);
     if (count) count.textContent = String(selected.size);
     return new Promise((resolve) => {
       const onClose = () => {
@@ -218,17 +226,19 @@
   let currentQuery = "";
 
   function parseQuery(raw) {
-    const tokens = (raw || "").trim().split(/\s+/).filter(Boolean);
-    const out = { tags: [], owners: [], states: [], reviews: [], free: [] };
+    // project:"名前" は引用符で囲める（空白を含む名前のため）。
+    const tokens = (raw || "").match(/project:"[^"]*"|\S+/gi) || [];
+    const out = { tags: [], owners: [], states: [], reviews: [], projects: [], free: [] };
     tokens.forEach((tok) => {
-      const m = tok.match(/^(tag|owner|status|review):(.+)$/i);
+      const m = tok.match(/^(tag|owner|status|review|project):(.+)$/i);
       if (!m) { out.free.push(tok.toLowerCase()); return; }
       const key = m[1].toLowerCase();
-      const val = m[2].toLowerCase();
+      const val = m[2].replace(/^"|"$/g, "").toLowerCase();
       if (key === "tag") out.tags.push(val);
       else if (key === "owner") out.owners.push(val);
       else if (key === "status") out.states.push(val);
       else if (key === "review") out.reviews.push(val);
+      else if (key === "project") out.projects.push(val);
     });
     return out;
   }
@@ -266,7 +276,12 @@
         if (!stateKey.includes(s) && !stateLabel.includes(s)) return false;
       }
     }
-    return true;
+    // review: frontmatter の review_status
+    const review = (card.dataset.review || "").toLowerCase();
+    if (!parsed.reviews.every((r) => review.includes(r))) return false;
+    // project: 名前の完全一致（cross の画面からのリンクで、似た名前のプロジェクトを混ぜない）
+    const project = (card.dataset.project || "").toLowerCase();
+    return parsed.projects.every((name) => project === name);
   }
 
   function applySearch() {
@@ -306,6 +321,9 @@
     if (input && input.value !== currentQuery) input.value = currentQuery;
     applySearch();
   }
+  // cross の画面のプロジェクト名（/board?project=<名前>）から来たら、そのプロジェクトに絞る。
+  const linkedProject = new URLSearchParams(location.search).get("project");
+  if (linkedProject) setSearchQuery('project:"' + linkedProject + '"');
   document.addEventListener("input", (e) => {
     if (e.target && e.target.id === "card-search") {
       currentQuery = e.target.value;
@@ -339,12 +357,7 @@
       else if (f === "type:bugfix") show = card.dataset.type === "bugfix";
       else if (f === "flag:overdue") show = (card.closest(".col-overdue") != null);
       else if (f === "flag:needs_decision") {
-        const flags = (card.dataset.flags || "") + " " + (card.querySelector(".okf-tag") ? "tag" : "");
-        show = (card.dataset.state === "planned" || card.dataset.state === "watching"
-          || (card.textContent || "").indexOf("needs") >= 0);
-        // 簡易: flags が dataset に無いので postpone/overdue 列以外の要判断は state で近似
-        show = card.dataset.state === "planned" || card.dataset.state === "watching"
-          || card.closest(".col-overdue") != null;
+        show = (card.dataset.flags || "").split(" ").includes("needs_decision");
       }
       card.classList.toggle("filter-hide", f !== "all" && !show);
     });
@@ -461,6 +474,10 @@
     }
     const restored = (json && json.restored) || [];
     const failed = (json && json.failed) || [];
+    if (restored.length === 0 && failed.length > 0) {
+      showToast(DS_T("undo_failed", problemLines(failed)), { undoable: false });
+      return;
+    }
     if (restored.length === 0) {
       showToast(DS_T("undo_nothing"), { undoable: false });
       return;
@@ -768,23 +785,48 @@
   function summarizeBulkResult(json, op) {
     if (!json) return DS_T("no_response");
     const okN = (json.ok || json.moved || []).length;
-    const failed = json.failed || json.failed_validation || [];
-    const skipped = json.skipped || [];
+    // ラベル変更に続く archive で移せなかった分は json.archive に入る。
+    const archive = json.archive || {};
+    const failed = [].concat(json.failed || [], json.failed_validation || [], archive.failed || []);
+    const skipped = [].concat(json.skipped || [], archive.skipped || []);
     const okMsg = DS_T("ok_count", okN);
     const ngMsg = failed.length ? DS_T("fail_count", failed.length) : "";
     const skMsg = skipped.length ? DS_T("skip_count", skipped.length) : "";
     let detail = "";
     if (failed.length) {
-      detail = DS_T("fail_head") + failed.slice(0, 5).map((f) => `  ${basename(f.path)}: ${f.error || f.kind || ""}`).join("\n");
-      if (failed.length > 5) detail += DS_T("fail_more", failed.length - 5);
+      detail = DS_T("fail_head") + problemLines(failed);
+    }
+    if (skipped.length) {
+      detail += DS_T("skip_head") + problemLines(skipped);
     }
     return `${okMsg}${ngMsg}${skMsg}${detail}`;
+  }
+
+  function hasProblems(json) {
+    const archive = (json && json.archive) || {};
+    return [json.failed, json.failed_validation, json.skipped, archive.failed, archive.skipped]
+      .some((items) => items && items.length > 0);
+  }
+
+  // 失敗・見送りの理由を、文書ごとに 1 行で並べる（先頭の 5 件まで）。
+  function problemLines(items) {
+    const lines = items.slice(0, 5)
+      .map((f) => `  ${basename(f.path)}: ${f.error || f.reason || f.kind || ""}`).join("\n");
+    return lines + (items.length > 5 ? DS_T("fail_more", items.length - 5) : "");
   }
 
   function basename(p) {
     if (!p) return "";
     const parts = String(p).split(/[\\/]/);
     return parts[parts.length - 1] || p;
+  }
+
+  // 検索・チップ・snooze で画面に出ていないカードか（折りたたみを閉じているだけの分は含めない）。
+  function isFilteredOut(path) {
+    const card = document.querySelector(`.card[data-path="${cssEscape(path)}"]`);
+    if (!card) return false;
+    const snoozedAway = card.classList.contains("snoozed") && document.body.dataset.showSnoozed !== "1";
+    return card.hidden || card.classList.contains("filter-hide") || snoozedAway;
   }
 
   async function runBulk(op, paths, params, opts) {
@@ -804,7 +846,9 @@
       action = DS_T("bulk_archive");
     }
     const danger = (op === "status" && (params.state === "done" || params.state === "discarded")) || op === "archive";
-    const head = DS_T(danger ? "confirm_danger" : "confirm_normal", paths.length, action);
+    let head = DS_T(danger ? "confirm_danger" : "confirm_normal", paths.length, action);
+    const unseen = paths.filter(isFilteredOut).length;
+    if (unseen > 0) head += DS_T("confirm_unseen", unseen);
     const ok = await confirmDialog(head);
     if (!ok) return;
 
@@ -823,6 +867,8 @@
         ? ((result.json.moved && result.json.moved.length) || 0)
         : ((result.json.archive && result.json.archive.moved.length) || 0);
       if (movedN > 0) {
+        // 一部だけ移せたときは、残った分の理由を先に見せる。
+        if (hasProblems(result.json)) await confirmDialog(summarizeBulkResult(result.json, op));
         showToast(DS_T("archived_n", movedN), { undoable: true });
       } else {
         await confirmDialog(summarizeBulkResult(result.json, op));
@@ -1014,7 +1060,16 @@
       sp.set("action", sugAcc.dataset.act || "");
       if (sugAcc.dataset.to) sp.set("to", sugAcc.dataset.to);
       fetch("/api/suggestions/apply", { method: "POST", headers: headers(), body: sp.toString() })
-        .then(function () {
+        .then(async function (res) {
+          const json = await safeJson(res);
+          const failed = (json && json.failed) || [];
+          if (!res.ok || failed.length > 0) {
+            // 採用できなかった提案は残し、理由を出す。
+            const why = failed.length ? problemLines(failed)
+              : (json && json.detail) || DS_T("http_status", res.status);
+            window.alert(DS_T("suggestion_failed", why));
+            return;
+          }
           const li = sugAcc.closest(".suggestion-item");
           if (li) li.remove();
           if (typeof window.__docsweepReloadBoard === "function") window.__docsweepReloadBoard();
@@ -1285,6 +1340,9 @@
     // [完了]/[廃止] で archive 連動した時は Undo トースト
     if (json && json.archive_triggered && json.archive && json.archive.moved && json.archive.moved.length > 0) {
       showToast(DS_T("archived_one"), { undoable: true });
+    } else if (json && json.archive && hasProblems(json)) {
+      const left = [].concat(json.archive.failed || [], json.archive.skipped || []);
+      await confirmDialog(DS_T("not_archived") + "\n" + problemLines(left));
     }
     reloadBoard();
   }
@@ -1352,6 +1410,8 @@
       return;
     }
     if (e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT") return;
+    // Ctrl+D（ブックマーク）や Ctrl+2（タブの切り替え）などブラウザの操作で、文書を書き換えない。
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     // '/' で検索ボックスにフォーカス
     if (e.key === "/") {
       const input = document.getElementById("card-search");
@@ -1375,6 +1435,13 @@
       closePicker();
       // ピッカーが開いていなければ、Esc で選択も解除する
       if (selected.size > 0) { clearSelection(); updateBulkBar(); }
+      return;
+    }
+    // ピッカーを開いている間の数字キーは、そこに出ている番号の選択肢を選ぶ。
+    if (openPicker && /^[0-9]$/.test(e.key)) {
+      e.preventDefault();
+      const opt = openPicker.querySelector(`.lp-opt[data-key="${e.key}"]`);
+      if (opt) opt.click();
       return;
     }
     // 'a' で画面全カード選択（カードフォーカス・ピッカー開いていないとき・トグル）
@@ -1410,9 +1477,7 @@
       e.preventDefault();
       // -1 日。services/due.py の resolve_due は負の +Nd を受け付けない設計のため、
       // 「今日 - 1 日」をクライアントで算出して絶対指定で送る。
-      const d = new Date(); d.setDate(d.getDate() - 1);
-      const iso = d.toISOString().slice(0, 10);
-      applyDue(card, iso);
+      applyDue(card, localIsoDate(-1));
       return;
     }
   });
@@ -1420,7 +1485,8 @@
   // j/k カード移動・x 選択・u Undo（カードフォーカス不要）（UX W2 / P11）
   document.addEventListener("keydown", (e) => {
     if (e.target && (e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
-    if (e.key === "u" && !e.metaKey && !e.ctrlKey) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "u") {
       e.preventDefault();
       callUndo();
       return;

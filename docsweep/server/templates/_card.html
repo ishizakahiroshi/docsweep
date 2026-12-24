@@ -18,6 +18,8 @@
     data-state="{{ card.state or 'unknown' }}"
     data-type="{{ card.type or '' }}"
     data-project="{{ card.project }}"
+    data-flags="{{ card.flags|join(' ') }}"
+    data-review="{{ card.review_status or '' }}"
     data-mtime="{{ card.mtime }}"
     tabindex="0"
     draggable="true">

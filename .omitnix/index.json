@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "c926075b4338698fa11835b6916467350ed64a50",
+    "commit": "11faa7dee76d0ed57f344c2dc37a70cc4933b1b3",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 442,
-    "analyzed": 297,
+    "discovered": 443,
+    "analyzed": 298,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 136,
@@ -4732,7 +4732,7 @@
       "unresolved": [
         {
           "code": "unescaped_text",
-          "detail": "a bare '>' or '&' sits in text at line 29; HTML allows that and this grammar does not, so those spans were read as text rather than as markup"
+          "detail": "a bare '>' or '&' sits in text at line 31; HTML allows that and this grammar does not, so those spans were read as text rather than as markup"
         }
       ]
     },
@@ -6797,6 +6797,35 @@
         "summary": {
           "state": "value",
           "value": "v0.4.0 リリース前監査（未リリース新規分）で見つかった問題の回帰テスト。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_board_actions_feedback.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "看板のキー操作・絞り込み・失敗の表示の固定。"
         },
         "authentication": {
           "state": "not_configured"
