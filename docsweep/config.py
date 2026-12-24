@@ -1272,7 +1272,9 @@ def set_user_setting(
         data[section] = sec
     else:
         data.pop(section, None)
-    write_atomic(path, section_after_text(text, raw, data, section, {name: sec.get(name)}))
+    after = section_after_text(text, raw, data, section, {name: sec.get(name)})
+    # 設定ファイルが symlink のときは、link を普通のファイルに置き換えず実体のほうを書く。
+    write_atomic(path.resolve(), after)
     return path
 
 

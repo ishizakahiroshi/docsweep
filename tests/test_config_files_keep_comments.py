@@ -86,3 +86,21 @@ def test_broken_config_is_reported_without_a_traceback(
     monkeypatch.setattr(config_module, "GLOBAL_CONFIG_PATH", path)
     assert main(["triage"]) == 2
     assert "config.yaml" in capsys.readouterr().err
+
+
+def test_config_user_name_writes_through_a_symlinked_config(tmp_path: Path) -> None:
+    """設定ファイルを別の場所の実体への symlink にしていても、link を残して実体を書き換える。"""
+    real = tmp_path / "dotfiles" / "config.yaml"
+    real.parent.mkdir()
+    real.write_text(GLOBAL, encoding="utf-8", newline="\n")
+    link = tmp_path / "home" / "config.yaml"
+    link.parent.mkdir()
+    try:
+        link.symlink_to(real)
+    except OSError:
+        pytest.skip("symlink を作れない環境")
+    assert set_user_setting("user.name", "tester", global_path=link) == link
+    assert link.is_symlink()
+    assert real.read_text(encoding="utf-8") == GLOBAL.replace(
+        "# 連絡先\n", "# 連絡先\n  name: tester\n"
+    )
