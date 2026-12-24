@@ -7,8 +7,12 @@ fnmatch する best-effort 実装（v0.1.0）。プロジェクト＝スキャ�
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
+import sqlite3
+import sys
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from fnmatch import fnmatch
@@ -228,10 +232,17 @@ def _scan_starts(config: Config) -> list[tuple[Path, Path]]:
     return starts or [(root, root) for root in roots if is_in_bases(root, bases)]
 
 
-def scan_root(root: Path, config: Config, *, start: Path | None = None) -> list[ScannedDoc]:
+def scan_root(
+    root: Path,
+    config: Config,
+    *,
+    start: Path | None = None,
+    aliases: dict[Path, Path] | None = None,
+) -> list[ScannedDoc]:
     """1 つのスキャンルート配下を走査し ScannedDoc のリストを返す。
 
     ``start`` を渡すと、その中だけを歩く（プロジェクトの判定は ``root`` を渡したときと同じ）。
+    ``aliases`` を省くと、``root`` の下の全プロジェクトの queue の実体を調べる。
     """
     root = root.resolve()
     if not root.is_dir():
@@ -262,7 +273,8 @@ def scan_root(root: Path, config: Config, *, start: Path | None = None) -> list[
 
     docs: list[ScannedDoc] = []
     proj_cache: dict[Path, Path] = {}
-    aliases = work_dir_aliases(root, config)
+    if aliases is None:
+        aliases = work_dir_aliases(root, config)
     archive_paths: set[str] = set()
     box_parents: set[str] = set()
 
@@ -881,6 +893,101 @@ def _is_within(path: Path, roots: list[Path]) -> bool:
     return False
 
 
+def _write_project_rows(
+    conn: sqlite3.Connection,
+    project_id: str,
+    project_root: Path,
+    docs: list[ScannedDoc],
+    *,
+    stats: SyncStats,
+    now_iso: str,
+    full: bool = False,
+) -> set[str]:
+    """1 つのプロジェクトの文書を索引へ書く。索引にあるのに ``docs`` に無かった rel_path を返す。"""
+    from . import index as db
+
+    db.upsert_project(
+        conn, project_id, project_root.as_posix(),
+        _project_remote_url(project_root), now_iso,
+    )
+    stats.projects += 1
+
+    existing = db.known_files(conn, project_id)
+    seen_rel: set[str] = set()
+
+    for doc in docs:
+        rec = doc.record
+        rel_path = _rel_for_index(rec.path, project_root)
+        seen_rel.add(rel_path)
+        stats.files_total += 1
+
+        mtime = rec.mtime
+        flags = json.dumps(rec.flags, ensure_ascii=False)
+        allowed_actions = json.dumps(rec.allowed_actions, ensure_ascii=False)
+        # 差分判定: 本文と mtime が不変でも、時間依存の classify 結果は更新する。
+        prev = existing.get(rel_path)
+        # リポジトリごと移すと、本文も mtime も同じまま場所だけが変わる。
+        prev_moved = prev is not None and prev[4] != rec.path
+        if (
+            not full and not prev_moved
+            and prev and prev[0] is not None and abs(prev[0] - mtime) < 1e-6
+        ):
+            if prev[2] != flags or prev[3] != allowed_actions:
+                conn.execute(
+                    "UPDATE files SET flags=?, allowed_actions=? WHERE project_id=? AND rel_path=?",
+                    (flags, allowed_actions, project_id, rel_path),
+                )
+            stats.files_unchanged += 1
+            continue
+
+        sha = _body_sha(doc.text)
+        if not full and not prev_moved and prev and prev[1] == sha:
+            # mtime 変わっても body 未変化（touch のみ等）→ mtime と classify 結果だけ更新
+            conn.execute(
+                "UPDATE files SET mtime=?, flags=?, allowed_actions=? WHERE project_id=? AND rel_path=?",
+                (mtime, flags, allowed_actions, project_id, rel_path),
+            )
+            stats.files_unchanged += 1
+            continue
+
+        file_id = db.upsert_file(
+            conn,
+            project_id=project_id,
+            rel_path=rel_path,
+            type_=rec.type,
+            status=rec.state,
+            review_status=rec.review_status,
+            owner=rec.owner,
+            last_reviewed=rec.last_reviewed,
+            claimed_at=None,
+            mtime=mtime,
+            body_sha=sha,
+            title=rec.title,
+            summary=rec.summary,
+            state_label=rec.state_label,
+            state_source=rec.state_source,
+            flags=flags,
+            allowed_actions=allowed_actions,
+            due=rec.due,
+            due_parse_error=rec.due_parse_error,
+            target_release=rec.target_release,
+            released_in=rec.released_in,
+            archivable=rec.archivable,
+            auto_movable=rec.auto_movable,
+            project_root=rec.project_root,
+            abs_path=rec.path,
+        )
+        db.replace_tags(conn, file_id, list(rec.tags or []))
+        db.replace_related(conn, file_id, list(rec.related or []))
+
+        if prev is None:
+            stats.files_added += 1
+        else:
+            stats.files_updated += 1
+
+    return set(existing) - seen_rel
+
+
 def sync_index(
     config: Config,
     *,
@@ -914,10 +1021,6 @@ def sync_index(
     Returns:
         SyncStats — 同期件数の集計
     """
-    import json as _json
-    import sys
-    from datetime import datetime, timezone
-
     from . import index as db
     from .engine import classify
 
@@ -976,87 +1079,11 @@ def sync_index(
                     stats.files_deleted += int(file_count)
 
             for project_id, (project_root, docs) in groups.items():
-                db.upsert_project(
-                    conn, project_id, project_root.as_posix(),
-                    _project_remote_url(project_root), now_iso,
+                stale = _write_project_rows(
+                    conn, project_id, project_root, docs, stats=stats, now_iso=now_iso, full=full
                 )
-                stats.projects += 1
-
-                existing = db.known_files(conn, project_id)
-                seen_rel: set[str] = set()
-
-                for doc in docs:
-                    rec = doc.record
-                    rel_path = _rel_for_index(rec.path, project_root)
-                    seen_rel.add(rel_path)
-                    stats.files_total += 1
-
-                    mtime = rec.mtime
-                    flags = _json.dumps(rec.flags, ensure_ascii=False)
-                    allowed_actions = _json.dumps(rec.allowed_actions, ensure_ascii=False)
-                    # 差分判定: 本文と mtime が不変でも、時間依存の classify 結果は更新する。
-                    prev = existing.get(rel_path)
-                    # リポジトリごと移すと、本文も mtime も同じまま場所だけが変わる。
-                    prev_moved = prev is not None and prev[4] != rec.path
-                    if (
-                        not full and not prev_moved
-                        and prev and prev[0] is not None and abs(prev[0] - mtime) < 1e-6
-                    ):
-                        if prev[2] != flags or prev[3] != allowed_actions:
-                            conn.execute(
-                                "UPDATE files SET flags=?, allowed_actions=? WHERE project_id=? AND rel_path=?",
-                                (flags, allowed_actions, project_id, rel_path),
-                            )
-                        stats.files_unchanged += 1
-                        continue
-
-                    sha = _body_sha(doc.text)
-                    if not full and not prev_moved and prev and prev[1] == sha:
-                        # mtime 変わっても body 未変化（touch のみ等）→ mtime と classify 結果だけ更新
-                        conn.execute(
-                            "UPDATE files SET mtime=?, flags=?, allowed_actions=? WHERE project_id=? AND rel_path=?",
-                            (mtime, flags, allowed_actions, project_id, rel_path),
-                        )
-                        stats.files_unchanged += 1
-                        continue
-
-                    file_id = db.upsert_file(
-                    conn,
-                    project_id=project_id,
-                    rel_path=rel_path,
-                    type_=rec.type,
-                    status=rec.state,
-                    review_status=rec.review_status,
-                    owner=rec.owner,
-                    last_reviewed=rec.last_reviewed,
-                    claimed_at=None,
-                    mtime=mtime,
-                    body_sha=sha,
-                    title=rec.title,
-                    summary=rec.summary,
-                    state_label=rec.state_label,
-                    state_source=rec.state_source,
-                    flags=flags,
-                    allowed_actions=allowed_actions,
-                    due=rec.due,
-                    due_parse_error=rec.due_parse_error,
-                    target_release=rec.target_release,
-                    released_in=rec.released_in,
-                    archivable=rec.archivable,
-                    auto_movable=rec.auto_movable,
-                    project_root=rec.project_root,
-                    abs_path=rec.path,
-                )
-                    db.replace_tags(conn, file_id, list(rec.tags or []))
-                    db.replace_related(conn, file_id, list(rec.related or []))
-
-                    if prev is None:
-                        stats.files_added += 1
-                    else:
-                        stats.files_updated += 1
-
                 # DB にあるが今回見つからなかったファイル = 削除済み
-                for stale_rel in set(existing.keys()) - seen_rel:
+                for stale_rel in stale:
                     db.delete_file(conn, project_id, stale_rel)
                     stats.files_deleted += 1
 
@@ -1099,3 +1126,90 @@ def sync_index(
         print(t("scan.stale_rows_removed", detail=detail), file=sys.stderr)
 
     return stats
+
+
+def refresh_index(config: Config, project_roots: Iterable[Path]) -> None:
+    """``new`` / ``sweep`` で書いたプロジェクトの分だけ、索引を今の文書に合わせる。
+
+    索引を使っていない（まだ作っていない）ときは何もしない。索引の更新に失敗しても、文書を作る・移す
+    ことは済んでいるので、警告だけを出す。
+    """
+    from . import index as db
+
+    if not db.db_path().is_file():
+        return
+    try:
+        _refresh_index(config, [Path(root).resolve() for root in project_roots])
+    except (OSError, RuntimeError, ValueError, sqlite3.Error) as exc:
+        print(t("scan.refresh_failed", error=exc), file=sys.stderr)
+
+
+def _refresh_index(config: Config, folders: list[Path]) -> None:
+    from . import index as db
+    from .engine import classify
+
+    roots = _expand_search_paths(config)
+    with db.connect() as conn:
+        for folder in folders:
+            existing = {
+                row["project_id"]: row["root_path"] or ""
+                for row in conn.execute("SELECT project_id, root_path FROM projects")
+            }
+            covering = [root for root in roots if folder.is_relative_to(root)]
+            root = max(covering, key=lambda path: len(path.parts)) if covering else folder
+            project_root = detect_project_root(folder, root, config.project_markers, {}).resolve()
+            key = _project_root_key(project_root)
+            # 設定のルートの外でも、``index-sync --root`` で索引に入れたプロジェクトは更新する。
+            if not covering and not any(
+                raw and _project_root_key(Path(raw)) == key for raw in existing.values()
+            ):
+                continue
+            rows = conn.execute(
+                "SELECT f.project_id, f.abs_path, p.root_path FROM files f JOIN projects p USING (project_id)"
+            ).fetchall()
+            # このルートをまだ索引に入れていないとき、1 つのプロジェクトだけを足すと、一覧は
+            # 「索引にあるルート」と見て、ほかのプロジェクトを出さなくなる。
+            if not any(row["root_path"] and _is_within(Path(row["root_path"]), [root]) for row in rows):
+                continue
+            # queue の実体を調べるのはこのプロジェクトの中だけ（root 全体を歩くと、new が遅くなる）。
+            # 外のプロジェクトの queue の実体が中にあるときは、索引に入っている持ち主を信じる。
+            docs = [
+                doc for doc in scan_root(
+                    root, config, start=project_root, aliases=work_dir_aliases(project_root, config)
+                )
+                if _project_root_key(Path(doc.record.project_root)) == key
+            ]
+            project_id = _indexed_project_id(project_root, key, existing)
+            owned = {row["abs_path"] for row in rows if row["project_id"] != project_id}
+            docs = [doc for doc in docs if doc.record.path not in owned]
+            if not docs and project_id not in existing:
+                continue
+            for doc in docs:
+                classify(doc, config)
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                known = db.known_files(conn, project_id)
+                stale = _write_project_rows(
+                    conn, project_id, project_root, docs, stats=SyncStats(),
+                    now_iso=datetime.now(timezone.utc).isoformat(),
+                )
+                for rel_path in stale:
+                    # 見つからなかっただけの文書は残す（消すのは index-sync に任せる）。
+                    abs_path = known[rel_path][4]
+                    if abs_path and not Path(abs_path).exists():
+                        db.delete_file(conn, project_id, rel_path)
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+
+
+def _indexed_project_id(project_root: Path, key: str, existing: dict[str, str]) -> str:
+    """索引にある ID。無ければ、``index-sync`` と同じ付け方で、ほかの場所と重ならない ID を作る。"""
+    for project_id, raw_root in sorted(existing.items()):
+        if raw_root and _project_root_key(Path(raw_root)) == key:
+            return project_id
+    name = project_root.name
+    if name not in existing or not Path(existing[name]).exists():
+        return name  # 新しいプロジェクトか、フォルダごと移したプロジェクト
+    return _disambiguated_project_id(name, key, set(existing), set())

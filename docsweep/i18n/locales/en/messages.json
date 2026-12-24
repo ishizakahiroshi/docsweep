@@ -142,6 +142,7 @@
   "states.duplicate_key": "Duplicate state key '{state}'",
   "states.duplicate_label": "Label '{label}' is used by both state '{first}' and '{second}'",
   "scan.stale_rows_item": "{project} ({count} rows)",
+  "scan.refresh_failed": "Could not update the index. Run index-sync to list the change: {error}",
   "scan.stale_rows_removed": "warning: removed index rows that no longer match their files: {detail} - they are leftovers of an old project_id scheme that disagrees with the project derived from the actual files. To also remove the emptied project rows, run `docsweep index-sync --prune-projects`",
   "index.schema_version_not_numeric": "index schema_version is not numeric; restore the database or remove it after taking a backup",
   "index.schema_partially_initialized": "index database is partially initialized (meta table is missing)",

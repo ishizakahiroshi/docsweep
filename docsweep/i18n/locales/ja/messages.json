@@ -142,6 +142,7 @@
   "states.duplicate_key": "state key '{state}' が重複しています",
   "states.duplicate_label": "ラベル '{label}' が state '{first}' と '{second}' で重複しています",
   "scan.stale_rows_item": "{project}（{count} 件）",
+  "scan.refresh_failed": "索引を更新できませんでした。一覧に出すには index-sync を実行してください: {error}",
   "scan.stale_rows_removed": "警告: 実体を失った索引行を削除しました: {detail} - project_id と実ファイルから再導出した project が食い違う旧採番の残骸です。空になった project 行ごと消すなら `docsweep index-sync --prune-projects`",
   "index.schema_version_not_numeric": "索引の schema_version が数値ではありません。データベースを復元するか、バックアップを取ってから削除してください",
   "index.schema_partially_initialized": "索引データベースの初期化が途中で止まっています（meta テーブルがありません）",

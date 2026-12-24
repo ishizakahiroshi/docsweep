@@ -40,6 +40,7 @@ from .scan import (
     detect_project_root,
     is_in_bases,
     named_project_bases,
+    refresh_index,
     scan,
     work_dir_aliases,
 )
@@ -612,6 +613,8 @@ def auto_sweep(
     batch.verify = (
         _preview_verify(plans, ref_moves, config) if dry_run else _verify(plans, ref_moves, config)
     )
+    if not dry_run:
+        refresh_index(config, {Path(project_root) for _move, project_root, _log, _project in ref_moves})
     return batch
 
 

@@ -855,6 +855,7 @@ def cmd_new(args: argparse.Namespace) -> int:
     from ...i18n import t
     from ...provenance import AIMetadata, ProvenanceError, initialize_document, validate_model_source
     from ...provenance_hint import warn_if_unresolved
+    from ...scan import refresh_index
     from ...similar_guard import find_similar_open
     from ...templates_gen import new_doc, new_split_plans
     from ...work_queue import find_project_dir
@@ -953,6 +954,11 @@ def cmd_new(args: argparse.Namespace) -> int:
             metadata=metadata,
         )
 
+    def update_index() -> None:
+        # 索引は index-sync が個人の設定で作るので、同じ設定で更新する。
+        global_cfg = load_config(global_path=Path(args.config) if getattr(args, "config", None) else None)
+        refresh_index(global_cfg, [project_dir])
+
     provenance_active = bool(cfg.provenance_enabled or cfg.provenance_manager == "repo")
 
     def ledger_snapshot() -> bytes | None:
@@ -1013,6 +1019,7 @@ def cmd_new(args: argparse.Namespace) -> int:
                 print(t("cli_write.created_due", path=d.path, due=d.due))
             else:
                 print(t("cli_write.created", path=d.path))
+        update_index()
         if any(result and result.get("status") == "delegated" for result in provenance_results):
             print(t("cli_write.provenance_delegated_repo"))
         elif len(created) > 1 and provenance_results[1] is not None:
@@ -1060,6 +1067,7 @@ def cmd_new(args: argparse.Namespace) -> int:
         print(t("cli_write.created_due", path=doc.path, due=doc.due))
     else:
         print(t("cli_write.created", path=doc.path))
+    update_index()
     if provenance_result and provenance_result.get("status") == "delegated":
         skill = provenance_result.get("delegate_skill") or t("cli_write.repo_skill")
         print(t("cli_write.provenance_delegated", skill=skill))

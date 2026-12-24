@@ -226,7 +226,7 @@ python -m docsweep graph --json
 # Extract similar pairs between archive and active docs (embedding opt-in / Jaccard by default)
 python -m docsweep resurrect --threshold 0.5
 
-# SQLite index at ~/.docsweep/index.db
+# SQLite index at ~/.docsweep/index.db (once created, new and sweep refresh their own project in it)
 python -m docsweep index-sync               # Incremental ingest (fast)
 python -m docsweep index-rebuild            # Full rebuild
 python -m docsweep index-watch              # Auto-sync via file watching (requires watchdog)
