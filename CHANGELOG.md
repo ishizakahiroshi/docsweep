@@ -69,6 +69,7 @@
 - 移送が途中で失敗したときに、記録の無い変更が残って `undo` で戻せなかったのを直した。移動ログの lock は移す前に取り、`promote` と `apply --action promote|discard` は、移せなかった文書のラベルを元に戻す。
 - `archive_refs.scope: repo` で、git がリポジトリの状態を答えないとき（所有者が違うと拒まれた・時間切れなど）に、未コミットの変更を守る仕組みが黙って外れていたのを直した。その文書は移さず、理由を失敗に出す。
 - `archive_refs.scope: repo` の参照の書き換えが、git で管理された symlink（`CLAUDE.md` を指す `AGENTS.md` など）を通常のファイルに置き換えていたのを直した。link はそのままにし、実体だけを書き換える。
+- Linux / macOS で、docsweep が書き換えた文書の権限が本人だけ（0600）に変わっていたのを直した。元の権限を保つ。
 
 ### Changed
 

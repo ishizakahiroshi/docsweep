@@ -20,10 +20,15 @@
 from __future__ import annotations
 
 import os
+import stat
 import tempfile
 from pathlib import Path
 
 from .i18n import t
+
+# umask は設定し直さないと読めない（別スレッドが動く前の import 時に 1 回だけ読む）。
+_UMASK = os.umask(0o022)
+os.umask(_UMASK)
 
 
 class ConflictError(Exception):
@@ -40,6 +45,21 @@ class ConflictError(Exception):
 
 def _mtime(path: Path) -> float:
     return path.stat().st_mtime
+
+
+def _keep_mode(tmp_name: str, path: Path) -> None:
+    """一時ファイルの権限を、置き換える先に合わせる（POSIX だけ）。
+
+    ``mkstemp`` は本人だけが読める 0600 で作る。そのまま置き換えると、1 行直しただけの文書を
+    同じグループの人や Web サーバーが読めなくなり、実行権のあるファイルは git に差分が出る。
+    """
+    if os.name == "nt":
+        return
+    try:
+        mode = stat.S_IMODE(path.stat().st_mode)
+    except FileNotFoundError:
+        mode = 0o666 & ~_UMASK
+    os.chmod(tmp_name, mode)
 
 
 def write_atomic(
@@ -65,6 +85,7 @@ def write_atomic(
     try:
         with os.fdopen(fd, "w", encoding=encoding, newline="") as fh:
             fh.write(content)
+        _keep_mode(tmp_name, path)
         os.replace(tmp_name, str(path))
     except Exception:
         # 一時ファイルが残らないよう片付ける。
@@ -104,6 +125,7 @@ def update_line(
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
             fh.write(new_text)
+        _keep_mode(tmp_name, path)
         os.replace(tmp_name, str(path))
     except Exception:
         try:
