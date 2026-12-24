@@ -121,6 +121,7 @@
   "templates_gen.split_out_of_range": "--split must be between 1 and 20",
   "templates_gen.titles_count_mismatch": "--titles needs as many entries as --split ({actual} given for {expected})",
   "archive.move_destination_exists": "archive destination already exists: {path}",
+  "archive.already_in_destination": "the document is already in its archive folder: {path}",
   "archive.rollback_destination_exists": "rollback destination already exists: {path}",
   "archive.moved_file_lost": "moved file is missing from both source and destination: {path}",
   "atomic.conflict": "the file was changed by something else while docsweep was working on it: {path} (expected mtime={expected}, actual={actual})",

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "39ba49f92823a0b3fa1205b069eb7f458ecf40d4",
-    "dirty": false,
+    "commit": "85d8de026516c210d871960fe03319d029e5c0f1",
+    "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
     "adapters": [
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 433,
-    "analyzed": 288,
+    "discovered": 434,
+    "analyzed": 289,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 136,
@@ -8981,6 +8981,35 @@
         "summary": {
           "state": "value",
           "value": "``--root`` に作業 queue 自身を渡したとき、archive へ移す本実行を止める。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_scan_project_archive_dir.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "archive 済みの文書を、プロジェクトごとの archive 先の違いによらず走査に入れないことの固定。"
         },
         "authentication": {
           "state": "not_configured"

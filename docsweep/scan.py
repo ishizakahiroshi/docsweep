@@ -14,7 +14,15 @@ from datetime import datetime, timezone
 from fnmatch import fnmatch
 from pathlib import Path
 
-from .config import Config, TypeDef, project_work_settings, resolve_work_dir
+from .config import (
+    Config,
+    TypeDef,
+    archive_partition_for_project,
+    archive_route_for_project,
+    project_work_settings,
+    release_tracking_for_project,
+    resolve_work_dir,
+)
 from .detect import Detection, detect_status, extract_summary
 from .i18n import t
 from .models import FileRecord
@@ -120,6 +128,43 @@ def _is_followable_queue_link(
         return False
 
 
+def _dir_key(path: Path) -> str:
+    return os.path.normcase(os.path.abspath(path))
+
+
+def _project_archive_dirs(project_root: Path, config: Config) -> tuple[set[str], set[str]]:
+    """プロジェクト自身の設定で決まる archive の場所を返す（降りないフォルダ, 版の箱が並ぶ親）。
+
+    archive 先はプロジェクトごとに違うので、起動時に読んだ設定の名前だけで除くと、移した文書を
+    次の走査でまた拾う。別のプロジェクトの同じ名前のフォルダを落とさないよう、実際のパスで持つ。
+    作業 queue を含む場所（``archive_dir: docs`` など）は除かない。queue ごと見えなくなるため。
+    """
+    try:
+        archive_dir = archive_route_for_project(project_root, config).archive_dir
+        queue = resolve_work_dir(project_root, project_work_settings(project_root, config)[0])
+        by_release = (
+            release_tracking_for_project(config, project_root).enabled
+            and archive_partition_for_project(config, project_root) == "release"
+        )
+    except (OSError, ValueError):
+        return set(), set()  # 壊れた設定は、文書を移す段階で失敗として出る
+    versioned = bool(
+        _RELEASE_ARCHIVE_BUCKET_RE.fullmatch(archive_dir.replace("\\", "/").rstrip("/").split("/")[-1])
+    )
+    target = project_root / archive_dir
+    if versioned and by_release:
+        target = target.parent
+    skip: set[str] = set()
+    box_parents: set[str] = set()
+    for base, queue_dir in ((target, queue), (target.resolve(), queue.resolve())):
+        base = Path(os.path.abspath(base))
+        if not (queue_dir == base or queue_dir.is_relative_to(base)):
+            skip.add(_dir_key(base))
+        if versioned and not by_release:
+            box_parents.add(_dir_key(base.parent))
+    return skip, box_parents
+
+
 def scan_root(root: Path, config: Config) -> list[ScannedDoc]:
     """1 つのスキャンルート配下を走査し ScannedDoc のリストを返す。"""
     root = root.resolve()
@@ -129,7 +174,8 @@ def scan_root(root: Path, config: Config) -> list[ScannedDoc]:
     # 枝刈り対象 archive ディレクトリ名。グローバル＋全 type 別 archive_dir の「末尾セグメント」を
     # 集合化する。ネスト指定（例 "docs/archive"）は末尾 "archive" だけを刈り、中間の "docs"
     # ツリー全体を誤って消さない。各プロジェクトの archive/ は任意の深さに出るため basename 判定。
-    archive_names = set()
+    # 「archive」という名前は、設定がどうであっても除く（archive 先を変えたあとの古い archive も拾わない）。
+    archive_names = {"archive"}
     for ad in (config.archive_dir, *(type_def.archive_dir for type_def in config.types)):
         if ad:
             seg = ad.strip("/").split("/")
@@ -151,10 +197,25 @@ def scan_root(root: Path, config: Config) -> list[ScannedDoc]:
     docs: list[ScannedDoc] = []
     proj_cache: dict[Path, Path] = {}
     aliases = work_dir_aliases(root, config)
+    archive_paths: set[str] = set()
+    box_parents: set[str] = set()
+
+    def _add_project(project_root: Path) -> None:
+        skip, parents = _project_archive_dirs(project_root, config)
+        archive_paths.update(skip)
+        box_parents.update(parents)
+
+    # queue の実体（link の先）は、宣言したプロジェクトより先に歩くことがある。
+    for declared in aliases.values():
+        _add_project(declared)
+    markers = set(config.project_markers)
     # followlinks=True でも、下の枝刈りで queue 以外の symlink を落とすので、降りる symlink は queue だけ。
     for dirpath, dirnames, filenames in os.walk(root, followlinks=True):
         cur = Path(dirpath)
         rel_dir = cur.relative_to(root).as_posix()
+        if not markers.isdisjoint(dirnames) or not markers.isdisjoint(filenames):
+            _add_project(cur)
+        in_box_parent = bool(box_parents) and _dir_key(cur) in box_parents
 
         # ディレクトリ枝刈り（archive・常時除外・queue 以外の symlink・ignore）。
         pruned: list[str] = []
@@ -163,6 +224,11 @@ def scan_root(root: Path, config: Config) -> list[ScannedDoc]:
                 continue
             child_rel = f"{rel_dir}/{d}".lstrip("/") if rel_dir != "." else d
             child_path = cur / d
+            if archive_paths and _dir_key(child_path) in archive_paths:
+                continue
+            # 版の箱（v0.2.x）を archive 先にしているとき、隣の古い版の箱も archive 済み。
+            if in_box_parent and _RELEASE_ARCHIVE_BUCKET_RE.fullmatch(d):
+                continue
             if os.path.islink(child_path) and not _is_followable_queue_link(
                 child_path, root, config, proj_cache, aliases
             ):

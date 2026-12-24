@@ -62,6 +62,7 @@
 - Windows で、配布する pre-commit hook の文言が、Git Bash や IDE の git 連携で `不` のような表記や文字化けになっていたのを直した。UTF-8 モードでない Python は、パイプへ ANSI コードページ（cp1252 / cp932 など）で書いていた。stderr がコンソールでないときは UTF-8 で書く。
 - macOS の `/bin/bash` で `install-hooks.sh` を実行すると、`core.hooksPath` を設定済みのときの案内と、配置した後の最後の 1 行で「unbound variable」になり、終了コード 1 で止まっていたのを直した。
 - UTF-8 モードでない Python（Windows の 3.14 以前）で、日本語の `--help` を cp1252 などのパイプへ出すと `UnicodeEncodeError` で落ちていたのを直した。help は parse_args の中で出るので、コマンドの実行の前に出力を緩める箇所が効いていなかった。
+- プロジェクトの `.docsweep.yaml` で決めた archive 先が走査から除かれず、archive 済みの文書が `sweep` のたびに `plan_x_2.md`・`plan_x_2_2.md` と動き続けていたのを直した。版ごとの箱（`archive/v0.2.x`）を archive 先にしているときに、古い版の箱の文書が今の箱へ移っていたのと、archive の中の様子見の文書を `promote` が完了に変えていたのも直した。
 
 ### Changed
 

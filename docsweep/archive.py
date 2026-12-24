@@ -139,6 +139,9 @@ def archive_file(
     """
     src = src.resolve()
     dest_dir = (project_dir / archive_dir).resolve()
+    if src.parent == dest_dir:
+        # 移送先にもうある文書を「移す」と、自分自身と名前がぶつかって _2 へ改名してしまう。
+        raise ValueError(t("archive.already_in_destination", path=src))
 
     if dry_run:
         return dedupe_path(dest_dir / src.name)
