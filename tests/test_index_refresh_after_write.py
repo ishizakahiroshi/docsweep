@@ -230,11 +230,12 @@ def test_undo_lists_the_restored_document_again(work, capsys) -> None:
     assert _listed(capsys, argv) == {"plan_a.md", "plan_a-done.md", "plan_b.md"}
 
 
-@pytest.mark.parametrize("folder", ["a/node_modules/x", "a/vendor/x", "archive/x"])
+@pytest.mark.parametrize("folder", ["a/node_modules/x", "a/vendor/x", "archive/x", "a/docs/old/x"])
 def test_project_the_scan_does_not_reach_is_not_added(work, isolate_index_db: Path, folder: str) -> None:
     """index-sync が降りない場所のプロジェクトを足すと、索引にだけ残り続ける。"""
     root, argv = work
     (root / ".gitignore").write_text("vendor/\n", encoding="utf-8")
+    (root / "a/.docsweep.yaml").write_text("archive_dir: docs/old\n", encoding="utf-8")
     assert main(["index-sync", *argv]) == 0
     before = _rows(isolate_index_db)
     (root / folder / ".git").mkdir(parents=True)

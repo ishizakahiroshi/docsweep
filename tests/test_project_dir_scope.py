@@ -162,6 +162,24 @@ def test_folder_inside_a_project_keeps_its_archive_out(two, capsys) -> None:
     assert (a / "docs/old/plan_a-done.md").is_file()
 
 
+@pytest.mark.parametrize("folder", ["docs/local/archive", "docs/local/archive/v0.1.x", "docs/old"])
+def test_folder_inside_the_archive_is_left_alone(two, folder: str) -> None:
+    """archive の中のフォルダを名指ししても、archive 済みの文書を動かさない。"""
+    a, _b, common = two
+    if folder == "docs/old":
+        (a / ".docsweep.yaml").write_text("archive_dir: docs/old\n", encoding="utf-8")
+    old = _doc(a / folder / "v0.1.x/plan_a-old.md", "done", "完了")
+    watch = _doc(a / folder / "plan_a-older.md", "watching", "様子見")
+    argv = [*common, "--project-dir", str(a / folder)]
+    assert main(["sweep", *argv]) == 0
+    assert main(["promote", *argv]) == 0
+    assert old.is_file() and watch.is_file()
+    # archive の中のフォルダが 1 つのプロジェクトなら、その文書は対象にする。
+    nested = _project(a / folder, "x")
+    assert main(["sweep", *common, "--project-dir", str(nested)]) == 0
+    assert _live(nested) == ["plan_x-watch.md"]
+
+
 def test_undo_of_a_folder_restores_the_reference_outside_it(two) -> None:
     """sweep が直した README の参照も、文書と一緒に戻す（残すと、無い場所を指したままになる）。"""
     a, _b, common = two

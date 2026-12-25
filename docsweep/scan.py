@@ -265,6 +265,20 @@ def _archive_names(config: Config) -> set[str]:
     return archive_names
 
 
+def _is_in_archive(folder: Path, project_root: Path, root: Path, config: Config) -> bool:
+    """``folder`` が ``project_root`` の archive か、その中か（``scan_root`` の枝刈りと同じ規則）。"""
+    names = _archive_names(config)
+    archive_paths, box_parents = _project_archive_dirs(project_root, config)
+    for path in (folder, *folder.parents):
+        if path in (project_root, root):
+            return False
+        if path.name in names or _dir_key(path) in archive_paths:
+            return True
+        if _dir_key(path.parent) in box_parents and _RELEASE_ARCHIVE_BUCKET_RE.fullmatch(path.name):
+            return True
+    return False
+
+
 def _is_skipped_by_scan(folder: Path, root: Path, config: Config) -> bool:
     """``root`` から歩いたとき、``folder`` の手前で枝刈りされて届かないか（``scan_root`` と同じ規則）。"""
     skip_names = ALWAYS_SKIP_DIRS | _archive_names(config)
@@ -279,6 +293,9 @@ def _is_skipped_by_scan(folder: Path, root: Path, config: Config) -> bool:
             and not _is_work_queue_path(root.joinpath(*parts[:depth]), root, config, {})
         )
         for depth, name in enumerate(parts, 1)
+    ) or any(
+        _is_in_archive(folder, parent, root, config) for parent in folder.parents
+        if parent.is_relative_to(root) and any((parent / m).exists() for m in config.project_markers)
     )
 
 
@@ -307,6 +324,11 @@ def scan_root(
     proj_cache: dict[Path, Path] = {}
     if aliases is None:
         aliases = work_dir_aliases(root, config)
+    # archive の中のフォルダから歩いても、archive 済みの文書は対象にしない。
+    if start is not None and start != root and _is_in_archive(
+        start, detect_project_root(start, root, config.project_markers, proj_cache, aliases), root, config
+    ):
+        return []
     archive_paths: set[str] = set()
     box_parents: set[str] = set()
 
