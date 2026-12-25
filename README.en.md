@@ -14,6 +14,24 @@ and gives you a cross-project INDEX at a glance.
 **See what it buys you, with screenshots**:
 [How to use docsweep](https://ishizakahiroshi.com/articles/docsweep/usage.html) (Japanese only)
 
+> **Upgrading from 0.9 or earlier to 0.10.0**: `--project-dir` now means something different.
+> Commands that take it (`sweep` / `promote` / `triage`, etc.) work on **only the documents inside
+> that folder**. Up to 0.9 it only chose where to read the settings from, and every project under
+> `roots:` was still in scope. If a scheduled job or script passes `--project-dir` but is meant to
+> clean up every project, remove the option. Other changes in behavior:
+>
+> - In a project's `.docsweep.yaml`, `archive_dir` can point only inside that project,
+>   `release_tracking.tag_pattern` accepts only the preset names, and the record of which AI wrote a
+>   document (`provenance`) cannot be turned on. Put these in your own `~/.docsweep/config.yaml` instead.
+> - If the work queue is a symlink to a folder outside the project, list that folder in
+>   `trusted_queue_dirs` in `~/.docsweep/config.yaml`. Windows junctions need no entry to be archived.
+> - `new` and `provenance init` / `start` stop when a model ID or name is given without its source.
+> - If you installed the pre-commit hook from `templates/`, run `install-hooks` again; the hook is a
+>   copy, so upgrading the package does not update it.
+>
+> The full list is in the [CHANGELOG](https://github.com/ishizakahiroshi/docsweep/blob/main/CHANGELOG.md)
+> (Japanese).
+
 ## OKF (Open Knowledge Format) v0.2 support
 
 docsweep follows the [official OKF v0.2 specification](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md)
@@ -509,7 +527,8 @@ python -m docsweep scan --all --project docsweep --json
 # "Compressed JSON overview of the docsweep project"
 python -m docsweep summary --project docsweep
 
-# Or point at the folder (only documents inside it are touched, and its .docsweep.yaml is read)
+# Or point at the folder (only documents inside it are touched, and its .docsweep.yaml is read;
+# up to 0.9 it only chose the settings and did not narrow the documents)
 python -m docsweep sweep --dry-run --project-dir ./many-ai-cli
 ```
 
