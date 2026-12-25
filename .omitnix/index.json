@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "b9fb720726ea9aac03878edaf8f1938001e73b9f",
+    "commit": "bf66dee01efd7d1f8695722e64308d7ef95484df",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,

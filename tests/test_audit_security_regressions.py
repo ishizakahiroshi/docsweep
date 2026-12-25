@@ -39,7 +39,9 @@ def test_eject_does_not_rewrite_non_utf8_file(tmp_path: Path):
     assert any("UTF-8" in warning for warning in result.warnings)
 
 
-def test_eject_does_not_purge_yaml_after_non_utf8_failure(tmp_path: Path):
+def test_eject_does_not_purge_yaml_after_non_utf8_failure(tmp_path: Path, monkeypatch):
+    # 差し替えないと、試験を回した人の ~/.docsweep/injected.json を書き直す。
+    monkeypatch.setattr("docsweep.inject.MANIFEST_PATH", tmp_path / "home" / "injected.json")
     project = tmp_path / "repo"
     project.mkdir()
     (project / "CLAUDE.md").write_bytes(b"user text\x80\n")
