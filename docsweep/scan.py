@@ -310,6 +310,12 @@ def scan_root(
     for declared in aliases.values():
         _add_project(declared)
     markers = set(config.project_markers)
+    # 途中から歩くときは通らない、上のフォルダのプロジェクトの archive 先も除く。
+    for parent in (start or root).parents:
+        if not parent.is_relative_to(root):
+            break
+        if any((parent / marker).exists() for marker in markers):
+            _add_project(parent)
     # followlinks=True でも、下の枝刈りで queue 以外の symlink を落とすので、降りる symlink は queue だけ。
     for dirpath, dirnames, filenames in os.walk(start or root, followlinks=True):
         cur = Path(dirpath)

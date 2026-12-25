@@ -694,6 +694,30 @@ def _pending_items(entries: list[dict], bid: str) -> list[dict]:
     ]
 
 
+def _entries_in(entries: list[dict], bases: list[Path]) -> list[dict]:
+    """``bases`` の中の文書の行と、その移動に合わせて外の文書（README など）を直した行。
+
+    外の文書の参照は、同じ操作で同じプロジェクトから動かした文書が全部 ``bases`` の中のときだけ
+    一緒に戻す（一部だけ戻すと、まだ archive にある文書への参照まで元へ戻る）。
+    """
+    kept: list[tuple[dict, bool]] = [
+        (e, any(e.get(key) and is_in_bases(str(e[key]), bases) for key in ("src", "dst")))
+        for e in entries if isinstance(e, dict)
+    ]
+
+    def moved(inside: bool) -> set[tuple[str, str]]:
+        return {
+            (str(e.get("batch_id")), str(e.get("project"))) for e, is_inside in kept
+            if is_inside == inside and e.get("op") in _UNDOABLE_MOVE_OPS and e.get("batch_id")
+        }
+
+    whole = moved(True) - moved(False)
+    return [
+        e for e, is_inside in kept
+        if is_inside or (str(e.get("batch_id")), str(e.get("project"))) in whole
+    ]
+
+
 def undo_last_batch(*, config: Config) -> UndoResult:
     """直近の archive バッチ（最新の未復元 batch_id）を逆操作で元の場所へ戻す。
 
@@ -713,11 +737,7 @@ def undo_last_batch(*, config: Config) -> UndoResult:
         raw_entries = _read_log(root)
         if named:
             # ``--project-dir`` で名指しされたとき、ほかのプロジェクトの文書は戻さない。
-            raw_entries = [
-                e for e in raw_entries
-                if isinstance(e, dict)
-                and any(e.get(key) and is_in_bases(str(e[key]), named) for key in ("src", "dst"))
-            ]
+            raw_entries = _entries_in(raw_entries, named)
         # 記録を信頼しない: 実行する行は、その root（か queue の実体）の中の文書だけを指す
         # docsweep の形の行に限る。外れた行はバッチ選びにも使わない（仕込まれた行が利用者の
         # 正規のバッチの undo を塞がないように）。

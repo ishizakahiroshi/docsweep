@@ -150,6 +150,42 @@ def test_root_option_does_not_widen_the_named_project(two) -> None:
     assert len(_live(b)) == 2
 
 
+def test_folder_inside_a_project_keeps_its_archive_out(two, capsys) -> None:
+    """プロジェクトの中のフォルダを名指ししても、上の .docsweep.yaml に書いた archive 先は対象にしない。"""
+    a, _b, common = two
+    (a / ".docsweep.yaml").write_text("archive_dir: docs/old\n", encoding="utf-8")
+    _doc(a / "docs/old/plan_a-old.md", "done", "完了")
+    argv = [*common, "--project-dir", str(a / "docs")]
+    rows = _json(capsys, ["scan", *argv, "--all", "--json"])
+    assert sorted(Path(r["path"]).name for r in rows) == ["plan_a-done.md", "plan_a-watch.md"]
+    assert main(["sweep", *argv]) == 0
+    assert (a / "docs/old/plan_a-done.md").is_file()
+
+
+def test_undo_of_a_folder_restores_the_reference_outside_it(two) -> None:
+    """sweep が直した README の参照も、文書と一緒に戻す（残すと、無い場所を指したままになる）。"""
+    a, _b, common = two
+    _doc(a / "docs/more/plan_a-more.md", "done", "完了")
+    readme = a / "README.md"
+    before = "[1](docs/local/plan_a-done.md) [2](docs/more/plan_a-more.md)\n"
+    readme.write_text(before, encoding="utf-8", newline="\n")
+    git = ["git", "-C", str(a), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "x"]):
+        subprocess.run([*git, *args], check=True, capture_output=True)
+    argv = [*common, "--project-dir", str(a / "docs/more")]
+    assert main(["sweep", *argv, "--ref-scope", "repo"]) == 0
+    assert "archive/plan_a-more.md" in readme.read_text(encoding="utf-8")
+    assert main(["undo", *argv]) == 0
+    assert readme.read_text(encoding="utf-8") == before
+    # 同じ操作で外の文書も動かしたときは、残りを戻すまで参照を変えない。
+    assert main(["sweep", *common, "--project-dir", str(a), "--ref-scope", "repo"]) == 0
+    moved = readme.read_text(encoding="utf-8")
+    assert main(["undo", *argv]) == 0
+    assert readme.read_text(encoding="utf-8") == moved != before
+    assert main(["undo", *common]) == 0
+    assert readme.read_text(encoding="utf-8") == before
+
+
 def test_missing_project_dir_stops_instead_of_reporting_nothing(two, capsys) -> None:
     a, b, common = two
     assert main(["sweep", *common, "--project-dir", str(a.parent / "typo")]) == 2
