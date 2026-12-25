@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "install": [
+    "pip install \"docsweep[all-lite]\""
+  ],
+  "run": [
+    "python -m docsweep init",
+    "python -m docsweep serve"
+  ],
+  "steps": {
+    "ja": [
+      "Python 3.10 以降を用意し、1 行目を打つ。[all-lite] を付けると、ブラウザで見る看板まで入る。付けないと看板は動かない。macOS と Linux では python を python3 と読み替え、入れるのを断られるときは venv を作ってから入れる。",
+      "開発フォルダをまとめて置いている場所へ移ってから init を打つ。見に行く場所・言語・使っている AI の 3 つを聞かれ、Enter だけなら今いるフォルダを見に行く。作られるのは設定ファイル（~/.docsweep/config.yaml）だけで、文書は書き換えない。",
+      "serve を打つと、ブラウザで看板が開く。自分の PC の中（127.0.0.1）だけで動き、ほかの PC からは見えない。止めるときは Ctrl+C。",
+      "自分の文書を見せる前に試すなら、python -m docsweep demo を打つ。使い捨ての見本が 8 本できる。画面に出る docsweep serve --root … の行を、頭に python -m を付けて打つと、その見本だけの看板が開く。"
+    ],
+    "en": [
+      "Have Python 3.10 or newer, then run the first line. [all-lite] includes the board you open in the browser; without it the board does not start. On macOS and Linux use python3 instead of python, and if the install is refused, create a venv first.",
+      "Go to the folder that holds your projects and run init. It asks where to look, which language, and which AI tool you use; pressing Enter each time picks the folder you are in. It only creates a settings file (~/.docsweep/config.yaml) and does not touch your documents.",
+      "Run serve and the board opens in your browser. It runs on your own computer only (127.0.0.1), so other computers cannot see it. Press Ctrl+C to stop.",
+      "To try it before pointing it at your own documents, run python -m docsweep demo. It creates eight throwaway sample documents. Run the docsweep serve --root ... line it prints with python -m in front, and a board with only those opens."
+    ]
+  },
+  "guideUrl": null
+}
