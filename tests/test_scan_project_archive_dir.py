@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -94,6 +96,24 @@ def test_archive_dir_that_contains_the_queue_does_not_hide_the_queue(
     a = _project(tmp_path, "a", f"archive_dir: {archive_dir}\n")
     _doc(a / "docs/local/plan_x.md", "planned", "計画")
     config = load_config(explicit_roots=[str(tmp_path)])
+    assert len(scan(config)) == 1
+
+
+@pytest.mark.parametrize("archive_dir", ["docs", "."])
+def test_archive_dir_that_contains_a_linked_queue_does_not_hide_the_queue(
+    tmp_path: Path, archive_dir: str
+) -> None:
+    """queue をプロジェクトの外へ link で出していても、link のある場所を含む設定で queue を隠さない。"""
+    root, real = tmp_path / "work", tmp_path / "shared/a"
+    a = _project(root, "a", f"archive_dir: {archive_dir}\n")
+    _doc(real / "plan_x.md", "planned", "計画")
+    (a / "docs").mkdir()
+    link = a / "docs/local"
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(real)], check=True, capture_output=True)
+    else:
+        link.symlink_to(real, target_is_directory=True)
+    config = load_config(explicit_roots=[str(root)])
     assert len(scan(config)) == 1
 
 

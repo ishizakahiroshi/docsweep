@@ -167,9 +167,11 @@ def _project_archive_dirs(project_root: Path, config: Config) -> tuple[set[str],
         target = target.parent
     skip: set[str] = set()
     box_parents: set[str] = set()
-    for base, queue_dir in ((target, queue), (target.resolve(), queue.resolve())):
+    # queue を link で外へ出しているときは、字面と実体のどちらかが中にあれば queue を含む場所。
+    queues = (queue, queue.resolve())
+    for base in (target, target.resolve()):
         base = Path(os.path.abspath(base))
-        if not (queue_dir == base or queue_dir.is_relative_to(base)):
+        if not any(queue_dir.is_relative_to(base) for queue_dir in queues):
             skip.add(_dir_key(base))
         if versioned and not by_release:
             box_parents.add(_dir_key(base.parent))
