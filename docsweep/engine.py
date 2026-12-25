@@ -15,6 +15,7 @@ from pathlib import Path, PureWindowsPath
 from .archive import _now_iso, append_move_log, archive_file, new_batch_id
 from .atomic import ConflictError, write_atomic
 from .config import (
+    ArchiveRoute,
     Config,
     archive_layout_for_project,
     archive_partition_for_project,
@@ -875,6 +876,13 @@ def _check_project_archive_dir(project_dir: Path, archive_dir: str, config: Conf
         raise error
 
 
+def check_archive_route(project_dir: Path, route: ArchiveRoute, config: Config) -> None:
+    """決まった archive 先を使ってよいかを確かめる（だめなら ``ValueError``）。"""
+    # 利用者自身の global config に書いた archive_dir だけは project の外（絶対パス）を許す。
+    if not (route.source == "explicit_global" and config.archive_dir_from_global):
+        _check_project_archive_dir(project_dir, route.archive_dir, config)
+
+
 def _project_bases(project_dir: Path, config: Config) -> list[Path]:
     """project の中として書いてよい場所（project の実体と、信じてよい queue の実体）。"""
     try:
@@ -927,9 +935,7 @@ def _archive_dir_for(doc: ScannedDoc, config: Config) -> str:
         # --project-dir フラグに依存せず、どこから実行しても各プロジェクトの設定が効く。
         route = archive_route_for_project(project_dir, config)
         archive_dir = route.archive_dir
-        # 利用者自身の global config に書いた archive_dir だけは project の外（絶対パス）を許す。
-        if not (route.source == "explicit_global" and config.archive_dir_from_global):
-            _check_project_archive_dir(project_dir, archive_dir, config)
+        check_archive_route(project_dir, route, config)
 
     subdir = None
     if archive_layout_for_project(config, project_dir) == "mirror":

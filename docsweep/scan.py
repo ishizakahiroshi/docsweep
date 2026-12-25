@@ -142,9 +142,16 @@ def _project_archive_dirs(project_root: Path, config: Config) -> tuple[set[str],
     archive 先はプロジェクトごとに違うので、起動時に読んだ設定の名前だけで除くと、移した文書を
     次の走査でまた拾う。別のプロジェクトの同じ名前のフォルダを落とさないよう、実際のパスで持つ。
     作業 queue を含む場所（``archive_dir: docs`` など）は除かない。queue ごと見えなくなるため。
+    移す段階で拒む場所（``../other/docs/local`` のように project の外を指す設定）も除かない。
+    clone した他人の設定ひとつで、別のプロジェクトの文書が一覧から消えるため。
     """
+    from .engine import check_archive_route
+
     try:
-        archive_dir = archive_route_for_project(project_root, config).archive_dir
+        route = archive_route_for_project(project_root, config)
+        if route.source.startswith("explicit_"):
+            check_archive_route(project_root, route, config)
+        archive_dir = route.archive_dir
         queue = resolve_work_dir(project_root, project_work_settings(project_root, config)[0])
         by_release = (
             release_tracking_for_project(config, project_root).enabled

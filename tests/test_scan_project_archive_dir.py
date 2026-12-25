@@ -97,6 +97,26 @@ def test_archive_dir_that_contains_the_queue_does_not_hide_the_queue(
     assert len(scan(config)) == 1
 
 
+@pytest.mark.parametrize("kind", ["parent", "through_own_folder", "absolute", "version_box"])
+def test_archive_dir_outside_the_project_does_not_hide_another_project(
+    tmp_path: Path, kind: str
+) -> None:
+    """移す段階で拒む設定（clone した他人の .docsweep.yaml など）で、別の文書を一覧から消さない。"""
+    other = _project(tmp_path, "z-other")
+    _doc(other / "docs/local/plan_z.md", "planned", "計画")
+    _doc(other / "docs/v0.1.x/plan_box.md", "planned", "計画")
+    value = {
+        "parent": "../z-other/docs/local",
+        "through_own_folder": "docs/../../z-other/docs/local",
+        "absolute": (other / "docs/local").as_posix(),
+        "version_box": "../z-other/docs/v0.2.x",
+    }[kind]
+    _project(tmp_path, "a", f"archive_dir: '{value}'\n")
+    config = load_config(explicit_roots=[str(tmp_path)])
+    names = {d.record.path.rsplit("/", 1)[-1] for d in scan(config)}
+    assert names == {"plan_z.md", "plan_box.md"}
+
+
 def test_document_already_in_the_destination_folder_is_not_renamed(tmp_path: Path) -> None:
     a = _project(tmp_path, "a")
     src = _doc(a / "docs/local/plan_x.md")
