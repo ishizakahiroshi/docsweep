@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "ff074941653e5aabc5a0af9446e58f025adc8421",
+    "commit": "e2cd42958766727cd18b4df1db9bcd06d1ab6ad3",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -8937,8 +8937,10 @@
           "state": "not_configured"
         },
         "reads": {
-          "state": "none_observed",
-          "value": []
+          "state": "value",
+          "value": [
+            "files"
+          ]
         },
         "writes": {
           "state": "none_observed",
@@ -10265,7 +10267,8 @@
         "tests/test_audit_c5_index_correctness.py",
         "tests/test_db_index.py",
         "tests/test_index_prune.py",
-        "tests/test_index_refresh_after_write.py"
+        "tests/test_index_refresh_after_write.py",
+        "tests/test_project_dir_scope.py"
       ],
       "written_by": [
         "docsweep/index.py",

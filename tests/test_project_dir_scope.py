@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import subprocess
 from pathlib import Path
 
@@ -124,6 +125,22 @@ def test_project_outside_the_configured_roots_is_used_as_the_root(two, tmp_path:
     assert main(["sweep", *common, "--project-dir", str(other)]) == 0
     assert _live(other) == ["plan_c-watch.md"]
     assert len(_live(a)) == len(_live(b)) == 2
+
+
+@pytest.mark.parametrize("command", ["index-sync", "index-rebuild"])
+def test_index_commands_keep_every_project(
+    two, tmp_path: Path, isolate_index_db: Path, command: str
+) -> None:
+    """索引は全プロジェクトの写しなので、roots の外を名指ししてもほかを消さない。"""
+    a, _b, common = two
+    other = _project(tmp_path / "elsewhere", "c")
+    assert main(["index-sync", *common]) == 0
+    late = _doc(a / "docs/local/plan_a-late.md", "planned", "計画")
+    assert main([command, *common, "--project-dir", str(other)]) == 0
+    with sqlite3.connect(isolate_index_db) as conn:
+        rows = conn.execute("SELECT project_id, abs_path FROM files").fetchall()
+    assert {project for project, _path in rows} == {"a", "b"}
+    assert late.name in {Path(path).name for _project_id, path in rows}
 
 
 def test_root_option_does_not_widen_the_named_project(two) -> None:

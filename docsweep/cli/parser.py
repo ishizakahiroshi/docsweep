@@ -53,7 +53,8 @@ def _non_negative_int(value: str) -> int:
     return parsed
 
 
-def _build_config(args: argparse.Namespace):
+def _build_config(args: argparse.Namespace, *, all_projects: bool = False):
+    """引数から設定を作る。``all_projects`` は、``--project-dir`` で対象を絞らないコマンド用。"""
     explicit = list(getattr(args, "roots", None) or [])
     explicit += list(getattr(args, "paths", None) or [])
     global_path = Path(args.config) if getattr(args, "config", None) else None
@@ -73,9 +74,10 @@ def _build_config(args: argparse.Namespace):
         if not project_dir.is_dir():
             # 打ち間違いを「対象なし」と答えない。
             raise ConfigError(t("config.project_dir_not_dir", path=project_dir))
-        limit_to_project(
-            cfg, project_dir, explicit_roots=bool(explicit or getattr(args, "profile", None))
-        )
+        if not all_projects:
+            limit_to_project(
+                cfg, project_dir, explicit_roots=bool(explicit or getattr(args, "profile", None))
+            )
     # --lang は表示言語だけを変える（main() が argv から先に読む）。cfg.lang は文書の言語なので
     # 上書きしない。設定で言語を決めていないときは Config.document_lang() が表示言語を使う。
     if getattr(args, "work_dir", None):
