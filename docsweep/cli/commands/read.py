@@ -547,7 +547,13 @@ def cmd_summary(args: argparse.Namespace) -> int:
 
 def cmd_project(args: argparse.Namespace) -> int:
     """project list|enable|disable（UX W2 / P39）。"""
-    from ...excluded import disable_project, enable_project, list_known_projects, load_excluded
+    from ...excluded import (
+        disable_project,
+        enable_project,
+        list_known_projects,
+        load_excluded,
+        resolve_project_root,
+    )
 
     sub = getattr(args, "project_cmd", None)
     if sub == "list":
@@ -563,17 +569,24 @@ def cmd_project(args: argparse.Namespace) -> int:
                 )
                 print(t(row_key, name=r["name"], open=r["open_approx"], root=r["root"]))
         return 0
+    root = ""
+    if sub in ("enable", "disable"):
+        resolved = resolve_project_root(args.root, _build_config(args), allow_relative=True)
+        if resolved is None:
+            print(t("excluded.unknown_project", value=args.root), file=sys.stderr)
+            return 2
+        root = resolved
     if sub == "enable":
-        s = enable_project(args.root)
-        payload = {"enabled": True, "root": args.root, "excluded": sorted(s)}
+        s = enable_project(root)
+        payload = {"enabled": True, "root": root, "excluded": sorted(s)}
         print(json.dumps(payload, ensure_ascii=False, indent=2) if getattr(args, "json", False)
-              else t("cli_read.project_enabled", root=args.root))
+              else t("cli_read.project_enabled", root=root))
         return 0
     if sub == "disable":
-        s = disable_project(args.root)
-        payload = {"enabled": False, "root": args.root, "excluded": sorted(s)}
+        s = disable_project(root)
+        payload = {"enabled": False, "root": root, "excluded": sorted(s)}
         print(json.dumps(payload, ensure_ascii=False, indent=2) if getattr(args, "json", False)
-              else t("cli_read.project_disabled", root=args.root))
+              else t("cli_read.project_disabled", root=root))
         return 0
     print(t("cli_read.project_usage"), file=sys.stderr)
     return 2

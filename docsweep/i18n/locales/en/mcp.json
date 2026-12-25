@@ -3,7 +3,7 @@
   "mcp.tool.find": "Free-form search. Uses the same AND contract as the CLI ``docsweep find`` and can also filter by target_release.",
   "mcp.tool.set_target_release": "Atomically updates only the target_release of an existing MD (does not change the settings).",
   "mcp.tool.list_projects": "Lists the projects and whether each one is enabled or excluded (UX W2 / P39).",
-  "mcp.tool.set_project_enabled": "Excludes a project from the board/scan (enabled=False) or restores it.",
+  "mcp.tool.set_project_enabled": "Excludes a project from the board/scan (enabled=False) or restores it.\n\n``root`` is the absolute path of the project root, or a unique project name (see ``list_projects``).",
   "mcp.tool.route_intent": "Maps a natural-language intent to a docsweep subcommand (UX W2 / P28).\n\nTypical: \"what did I do yesterday\", \"continue today's work\", \"open the board\", \"undo\"",
   "mcp.tool.doctor": "Environment health check (config / roots / index / inject). Same as the CLI ``docsweep doctor``.",
   "mcp.tool.day": "Opens or closes the day. phase is open (morning) or close (night).",

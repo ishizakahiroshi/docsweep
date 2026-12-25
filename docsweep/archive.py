@@ -2,16 +2,18 @@
 
 - 場所は config 可変（既定 archive/）。同名衝突は連番（_2）。
 - 移動ログ {ts, op, project, status, src, dst} を JSONL 追記（eject/復元の土台）。
-- 同一ボリューム前提に依存しない（shutil.move で吸収）。
+- 同一ボリューム前提に依存しない（別ボリュームのときは shutil.move で吸収）。
 - 移送した文書の provenance 台帳の work_path も移送先へ付け替える（provenance.follow_move）。
 """
 
 from __future__ import annotations
 
+import errno
 import json
 import importlib
 import os
 import shutil
+import stat
 import sys
 import uuid
 from contextlib import contextmanager
@@ -93,9 +95,8 @@ def _move_log_lock(root: Path) -> Iterator[BinaryIO]:
         if sys.platform == "win32":
             import msvcrt
 
-            if lock_file.seek(0, os.SEEK_END) == 0:
-                lock_file.write(b"\0")
-                lock_file.flush()
+            # 空のファイルのままでも先頭の 1 バイトを lock できる。先に 1 バイト書いておく形は、
+            # 同時に始めた相手がもう lock していると、その書き込みが Permission denied になる。
             lock_file.seek(0)
             msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
             try:
@@ -120,6 +121,37 @@ def append_move_log(root: Path, entry: MoveLogEntry) -> None:
         fh.write(json.dumps(entry.to_dict(), ensure_ascii=False) + "\n")
 
 
+def _move_into_reserved(src: Path, dst: Path) -> None:
+    """``src`` を、この操作が予約した空のファイル ``dst`` へ移す。
+
+    同じボリュームでは ``os.replace`` で 1 回で置き換わる（途中で止まっても二重にならず、
+    読み取り専用の文書も移せる）。別のボリュームのときだけ「写して元を消す」にする。
+    """
+    try:
+        try:
+            os.replace(src, dst)
+        except OSError as exc:
+            if exc.errno != errno.EXDEV:
+                raise
+            shutil.move(str(src), str(dst))
+    except Exception as exc:
+        # 予約した空のファイルと、途中までの写しを片付ける。元が消えていて中身のある写しだけは、
+        # 最後の 1 つなので残す（空のままなら、ほかの操作が元を先に動かしただけなので消す）。
+        if not src.exists() and dst.exists() and dst.stat().st_size > 0:
+            raise
+        try:
+            # 読み取り専用の文書の写しは、Windows では書き込み可に戻さないと消せない。
+            os.chmod(dst, stat.S_IWRITE | stat.S_IREAD)
+            dst.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError as cleanup_exc:
+            raise OSError(
+                t("archive.partial_copy_left", path=dst, error=exc, cleanup=cleanup_exc)
+            ) from exc
+        raise
+
+
 def archive_file(
     *,
     src: Path,
@@ -139,36 +171,30 @@ def archive_file(
     """
     src = src.resolve()
     dest_dir = (project_dir / archive_dir).resolve()
+    if src.parent == dest_dir:
+        # 移送先にもうある文書を「移す」と、自分自身と名前がぶつかって _2 へ改名してしまう。
+        raise ValueError(t("archive.already_in_destination", path=src))
 
     if dry_run:
         return dedupe_path(dest_dir / src.name)
 
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    requested = dest_dir / src.name
-    if strict_collision:
-        try:
-            fd = os.open(requested, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError as exc:
-            raise FileExistsError(
-                t("archive.move_destination_exists", path=requested)
-            ) from exc
-        os.close(fd)
-        dst = requested
-    else:
-        dst = _reserve_destination(requested)
-    try:
-        shutil.move(str(src), str(dst))
-    except Exception:
-        # Remove only the placeholder created above.  A failed cross-volume
-        # copy can leave a partial destination, which is also not a valid
-        # archive entry and must not be mistaken for a successful move.
-        try:
-            dst.unlink()
-        except OSError:
-            pass
-        raise
     log_path = move_log_path(root)
+    # lock は移す前に取る。取れないときに、記録の無い移送だけが残ると undo で戻せない。
     with _move_log_lock(root):
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        requested = dest_dir / src.name
+        if strict_collision:
+            try:
+                fd = os.open(requested, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError as exc:
+                raise FileExistsError(
+                    t("archive.move_destination_exists", path=requested)
+                ) from exc
+            os.close(fd)
+            dst = requested
+        else:
+            dst = _reserve_destination(requested)
+        _move_into_reserved(src, dst)
         log_existed = log_path.is_file()
         try:
             log_size = log_path.stat().st_size if log_existed else 0

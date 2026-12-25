@@ -93,3 +93,19 @@ def test_post_with_null_origin_is_refused(client: TestClient):
         headers={"origin": "null"},
     )
     assert r.status_code == 403
+
+
+def test_new_token_replaces_the_cookie_of_the_previous_run(client: TestClient):
+    """token は起動のたびに変わる。前の起動の Cookie が残っていても、新しい初回 URL で入れ直す。"""
+    client.cookies.set("docsweep_token", "token-of-the-previous-run")
+    r = client.get(f"/?token={TOKEN}", follow_redirects=False)
+    assert r.status_code == 302
+    assert r.headers["location"] == "/board"
+    assert f"docsweep_token={TOKEN}" in r.headers["set-cookie"]
+
+
+@pytest.mark.parametrize("wrong", ["wrong", "%E3%81%82"])
+def test_wrong_token_is_refused_and_does_not_set_the_cookie(client: TestClient, wrong: str):
+    r = client.get(f"/board?token={wrong}", follow_redirects=False)
+    assert r.status_code == 403
+    assert "docsweep_token" not in r.headers.get("set-cookie", "")

@@ -103,15 +103,8 @@ python -m docsweep triage
 python -m docsweep serve --root D:\dev
 python -m docsweep mcp
 
-# MCP 登録例（~\.claude\mcp.json）— 絶対パスにすると Python 切替時も安定
-# {
-#   "mcpServers": {
-#     "docsweep": {
-#       "command": "C:\\Tools\\Python312\\python.exe",
-#       "args": ["-m", "docsweep", "mcp"]
-#     }
-#   }
-# }
+# Claude Code への登録（全プロジェクトで使う）。Python は絶対パスにすると、版を切り替えても動く
+claude mcp add --scope user docsweep -- "C:\Tools\Python312\python.exe" -m docsweep mcp
 # Python312 は実環境のバージョンに置換。確認: `where python` または `python -c "import sys; print(sys.executable)"`
 ```
 
@@ -133,15 +126,8 @@ python3 -m docsweep triage
 python3 -m docsweep serve --root ~/dev
 python3 -m docsweep mcp
 
-# MCP 登録例（~/.claude/mcp.json）
-# {
-#   "mcpServers": {
-#     "docsweep": {
-#       "command": "/opt/homebrew/bin/python3",
-#       "args": ["-m", "docsweep", "mcp"]
-#     }
-#   }
-# }
+# Claude Code への登録（全プロジェクトで使う）
+claude mcp add --scope user docsweep -- /opt/homebrew/bin/python3 -m docsweep mcp
 # 自環境の Python パスは `which python3` で確認
 ```
 
@@ -172,15 +158,8 @@ python3 -m docsweep triage
 python3 -m docsweep serve --root ~/dev
 python3 -m docsweep mcp
 
-# MCP 登録例（~/.claude/mcp.json）— venv 内 Python の絶対パスを指定する
-# {
-#   "mcpServers": {
-#     "docsweep": {
-#       "command": "/home/you/.venvs/docsweep/bin/python", doxguard: allow /home/you/; secrets-scan: allow
-#       "args": ["-m", "docsweep", "mcp"]
-#     }
-#   }
-# }
+# Claude Code への登録（全プロジェクトで使う）— venv 内 Python を指定する
+claude mcp add --scope user docsweep -- ~/.venvs/docsweep/bin/python -m docsweep mcp
 # 自環境の Python パスは `which python3` で確認
 ```
 
@@ -222,7 +201,7 @@ python -m docsweep cross --explain plan_x.md   # スコア内訳
 
 # 会話履歴から plan/bugfix/pending の草案を抽出（heuristic / LLM mock）
 python -m docsweep capture --from clipboard
-python -m docsweep capture --from file ./conv.md --save-all
+python -m docsweep capture --from file --file ./conv.md --save-all
 
 # plan の「変更予定ファイル」と実装実態の整合チェック
 python -m docsweep linkcheck --json
@@ -240,7 +219,7 @@ python -m docsweep graph --json
 # archive と現役の類似ペアを抽出（embedding opt-in / 既定は Jaccard）
 python -m docsweep resurrect --threshold 0.5
 
-# SQLite 索引 ~/.docsweep/index.db
+# SQLite 索引 ~/.docsweep/index.db（作ったあとは、new・sweep・undo がそのプロジェクトの分を自動で更新する）
 python -m docsweep index-sync               # 差分のみ取り込み（高速）
 python -m docsweep index-rebuild            # 全件再構築
 python -m docsweep index-watch              # ファイル監視で自動同期（watchdog 必要）
@@ -427,7 +406,7 @@ profiles:
     - ~/dev/works/clientB
   all:                          # python -m docsweep triage --profile all
     - ~/dev/github/public
-  - ~/dev/works
+    - ~/dev/works
 ```
 
 ワークスペース全体の release tracking を棚卸しするときは、グローバル設定へ探索 root と除外を
@@ -643,6 +622,9 @@ python -m docsweep scan --all --project docsweep --json
 
 # 「docsweep プロジェクトの俯瞰を圧縮 JSON で」
 python -m docsweep summary --project docsweep
+
+# 名前の代わりにフォルダで指定（その中の文書だけを対象にし、設定もそこの .docsweep.yaml から読む）
+python -m docsweep sweep --dry-run --project-dir ./many-ai-cli
 ```
 
 > 絞り込みは **スキャンルートを動かさず後段でフィルタ** します。各プロジェクトの `.gitignore`

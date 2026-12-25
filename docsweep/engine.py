@@ -8,13 +8,14 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path, PureWindowsPath
 
 from .archive import _now_iso, append_move_log, archive_file, new_batch_id
 from .atomic import ConflictError, write_atomic
 from .config import (
+    ArchiveRoute,
     Config,
     archive_layout_for_project,
     archive_partition_for_project,
@@ -24,7 +25,7 @@ from .config import (
     resolve_work_dir,
 )
 from . import archive_guard, move_refs
-from .detect import _H1_LABEL_RE, _H1_RE, mask_code_fences
+from .detect import _H1_LABEL_RE, find_h1
 from .i18n import t
 from .models import Action, Flag, FileRecord, MoveLogEntry
 from .queue_trust import trusted_queue_target
@@ -34,10 +35,20 @@ from .release import (
     release_archive_root,
     release_tag_exists,
 )
-from .scan import ScannedDoc, _build_doc, detect_project_root, scan, work_dir_aliases
+from .scan import (
+    ScannedDoc,
+    _build_doc,
+    detect_project_root,
+    is_in_bases,
+    named_project_bases,
+    refresh_index,
+    scan,
+    work_dir_aliases,
+)
 from .services.status import (
     UpdateStatusResult,
     log_state_rewrite,
+    revert_status_update,
     update_status,
     validate_state_transition,
 )
@@ -347,12 +358,42 @@ def doc_for_path(path: Path, config: Config) -> ScannedDoc | None:
     return doc
 
 
-def _path_is_under(candidate: Path, root: Path) -> bool:
+def _roots_of_records(records: list[FileRecord], roots: list[Path]) -> list[set[int]]:
+    """各 record がどのスキャンルート（添字）の中かを返す。
+
+    queue を link で root の外へ出しているプロジェクトは、文書の実体が root の外にあるので、
+    プロジェクトの場所でも見る。``resolve()`` は遅いので、同じ場所は 1 回だけ引く。
+    """
+    resolved_roots = [Path(root).resolve() for root in roots]
+    seen: dict[str, set[int]] = {}
+
+    def covering(value: str) -> set[int]:
+        if value not in seen:
+            try:
+                path = Path(value).resolve()
+            except (OSError, RuntimeError, ValueError):
+                seen[value] = set()
+            else:
+                seen[value] = {
+                    index for index, root in enumerate(resolved_roots) if path.is_relative_to(root)
+                }
+        return seen[value]
+
+    return [
+        covering(rec.path) | (covering(rec.project_root) if rec.project_root else set())
+        for rec in records
+    ]
+
+
+def _is_gone(path: Path) -> bool:
+    """移した・消したと言い切れるときだけ True（一時的に読めないだけの文書は残す）。"""
     try:
-        candidate.resolve().relative_to(root.resolve())
-    except (OSError, ValueError, RuntimeError):
+        path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
         return False
-    return True
+    return False
 
 
 def scan_records(config: Config, *, project: str | None = None) -> list[FileRecord]:
@@ -362,32 +403,51 @@ def scan_records(config: Config, *, project: str | None = None) -> list[FileReco
       1. SQLite 索引（``~/.docsweep/index.db``）に登録済みなら索引から復元（高速）
       2. 索引が空 / 無い / 例外 → ``run_scan(config).records`` にフォールバック（既存挙動）
 
-    project: 指定すると索引クエリ時点で project_id で絞り込む（フォールバック時は呼び出し側
-    で絞る）。
+    索引は作った時点の写しなので、そのまま信じない範囲が 3 つある。もう無いファイルは出さない。
+    索引に 1 件も無いスキャンルートと、``project`` か ``--project-dir`` で名指しされたのに索引に無い
+    プロジェクトは、0 件と答えずに走査する。
+
+    project: 指定するとその project_id の文書だけを返す。
     """
     try:
         from .index import load_records_from_index
         from .excluded import filter_records_by_excluded
 
-        recs = load_records_from_index(config, project_filter=project)
+        recs = load_records_from_index(config)
+        if recs is not None and project and not any(r.project == project for r in recs):
+            recs = None
+        bases = named_project_bases(config)
+        if recs is not None and bases:
+            recs = [
+                r for r in recs
+                if is_in_bases(r.path, bases) or (r.project_root and is_in_bases(r.project_root, bases))
+            ] or None
         if recs is not None:
+            all_recs = recs
+            covering = _roots_of_records(all_recs, list(config.roots))
+            in_scope = {id(rec) for rec, roots in zip(all_recs, covering, strict=True) if roots}
+            covered: set[int] = set().union(*covering)
             recs = filter_records_by_excluded(recs)
             # A shared/default index can contain records for another set of
             # roots.  Treat an entirely out-of-scope index as a cache miss so
             # commands such as fix-conflict fall back to the requested roots.
-            scoped: list[FileRecord] = []
-            for rec in recs:
-                candidate = Path(rec.path)
-                if any(
-                    _path_is_under(candidate, Path(root))
-                    for root in config.roots
-                ):
-                    scoped.append(rec)
+            scoped = [rec for rec in recs if id(rec) in in_scope]
             if recs and not scoped:
                 recs = None
             else:
-                recs = scoped
+                missing = [
+                    root for index, root in enumerate(config.roots) if index not in covered
+                ]
+                recs = [rec for rec in scoped if not _is_gone(Path(rec.path))]
+                if missing:
+                    known = {rec.path for rec in recs}
+                    recs += [
+                        rec for rec in run_scan(replace(config, roots=missing)).records
+                        if rec.path not in known
+                    ]
         if recs is not None:
+            if project:
+                recs = [rec for rec in recs if rec.project == project]
             _mark_sensitive_records(recs)
             return recs
     except Exception:
@@ -554,6 +614,8 @@ def auto_sweep(
     batch.verify = (
         _preview_verify(plans, ref_moves, config) if dry_run else _verify(plans, ref_moves, config)
     )
+    if not dry_run:
+        refresh_index(config, {Path(project_root) for _move, project_root, _log, _project in ref_moves})
     return batch
 
 
@@ -628,6 +690,7 @@ def promote_state(
         rec = doc.record
         if _is_held(rec, held_paths):
             continue
+        status_change: UpdateStatusResult | None = None
         try:
             project_dir, root = _project_dir_for(doc, config)
             # 種別と状態の組み合わせは dry-run でも検証する。ここを本実行だけに置くと、
@@ -637,9 +700,8 @@ def promote_state(
             # 移送先の検査はラベルを書き換える前に行う（移送先が拒まれた文書のラベルを
             # 変えたままにしない。変えたラベルは記録されず undo で戻せない）。
             archive_dir = _archive_dir_for(doc, config)
-            status_change: UpdateStatusResult | None = (
-                None if dry_run else _update_doc_state(doc, to_state, config)
-            )
+            if not dry_run:
+                status_change = _update_doc_state(doc, to_state, config)
             dst = archive_file(
                 src=Path(rec.path), project_dir=project_dir,
                 archive_dir=archive_dir, root=root,
@@ -647,7 +709,7 @@ def promote_state(
                 batch_id=batch_id,
             )
         except (OSError, UnicodeError, ValueError) as exc:
-            failed.append({"path": rec.path, "error": str(exc)})
+            failed.append({"path": rec.path, "error": _failed_move_error(exc, status_change)})
             continue
         if status_change is not None:
             # undo で場所と一緒にラベルも戻す（戻さないと次の sweep でまた移る）。
@@ -670,6 +732,20 @@ def promote_state(
         _preview_verify(plans, ref_moves, config) if dry_run else _verify(plans, ref_moves, config)
     )
     return batch
+
+
+def _failed_move_error(exc: Exception, status_change: UpdateStatusResult | None) -> str:
+    """移せなかった文書のラベルを元へ戻し、失敗の理由を返す。
+
+    ラベルだけが [完了] に変わって残ると、記録が無いので undo で戻せず、次の sweep で動いてしまう。
+    """
+    if status_change is None or not Path(status_change.path).is_file():
+        return str(exc)
+    try:
+        revert_status_update(status_change)
+    except (OSError, UnicodeError, ValueError) as revert_exc:
+        return t("engine.label_not_restored", error=exc, reason=revert_exc)
+    return str(exc)
 
 
 def _due_reached(rec: FileRecord) -> bool:
@@ -752,6 +828,15 @@ def _root_is_queue(project_root: Path, config: Config) -> str | None:
         work_dir = project_work_settings(project_root, config)[0]
     except (OSError, ValueError):
         return None
+    named = config.only_project
+    if named is not None and project_root != named.resolve():
+        # queue を link で外へ出していると、実体の名前は ``work_dir`` と違う。``--project-dir`` で
+        # 宣言元が分かるときは、その queue の実体と同じ場所かで見る。
+        try:
+            if resolve_work_dir(named, work_dir).resolve() == project_root.resolve():
+                return work_dir
+        except (OSError, RuntimeError, ValueError):
+            pass
     parts = [part for part in work_dir.replace("\\", "/").split("/") if part and part != "."]
     if not parts or len(project_root.parts) < len(parts):
         return None
@@ -789,6 +874,13 @@ def _check_project_archive_dir(project_dir: Path, archive_dir: str, config: Conf
         raise error from exc
     if not any(dest == base or dest.is_relative_to(base) for base in _project_bases(project_dir, config)):
         raise error
+
+
+def check_archive_route(project_dir: Path, route: ArchiveRoute, config: Config) -> None:
+    """決まった archive 先を使ってよいかを確かめる（だめなら ``ValueError``）。"""
+    # 利用者自身の global config に書いた archive_dir だけは project の外（絶対パス）を許す。
+    if not (route.source == "explicit_global" and config.archive_dir_from_global):
+        _check_project_archive_dir(project_dir, route.archive_dir, config)
 
 
 def _project_bases(project_dir: Path, config: Config) -> list[Path]:
@@ -843,9 +935,7 @@ def _archive_dir_for(doc: ScannedDoc, config: Config) -> str:
         # --project-dir フラグに依存せず、どこから実行しても各プロジェクトの設定が効く。
         route = archive_route_for_project(project_dir, config)
         archive_dir = route.archive_dir
-        # 利用者自身の global config に書いた archive_dir だけは project の外（絶対パス）を許す。
-        if not (route.source == "explicit_global" and config.archive_dir_from_global):
-            _check_project_archive_dir(project_dir, archive_dir, config)
+        check_archive_route(project_dir, route, config)
 
     subdir = None
     if archive_layout_for_project(config, project_dir) == "mirror":
@@ -1051,11 +1141,14 @@ def apply_action(
                 doc, target_key, config, allow_type_override=allow_type_override
             )
         batch = None if dry_run else (batch_id or new_batch_id())
-        dst = archive_file(
-            src=path, project_dir=project_dir, archive_dir=archive_dir,
-            root=root, project=rec.project, status=target_key, op=action, dry_run=dry_run,
-            batch_id=batch,
-        )
+        try:
+            dst = archive_file(
+                src=path, project_dir=project_dir, archive_dir=archive_dir,
+                root=root, project=rec.project, status=target_key, op=action, dry_run=dry_run,
+                batch_id=batch,
+            )
+        except (OSError, UnicodeError, ValueError) as exc:
+            raise ValueError(_failed_move_error(exc, status_change)) from exc
         if status_change is not None:
             log_state_rewrite(root, rec.project, status_change, batch_id=batch)
         if not dry_run:
@@ -1139,7 +1232,7 @@ def relabel_file(path: Path, new_label: str, config: Config) -> bool:
     bom = "﻿" if text.startswith("﻿") else ""
     text = text[len(bom):]
     # マスクは長さを保つので、マスク版で得た start/end を原文 text にそのまま使える。
-    m = _H1_RE.search(mask_code_fences(text))
+    m = find_h1(text)
     if not m:
         return False
     captured = m.group(1)

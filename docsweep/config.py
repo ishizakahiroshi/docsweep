@@ -6,6 +6,7 @@ states / types は単一正本で、ここから検出・archive 可否・概要
 
 from __future__ import annotations
 
+import copy
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
@@ -251,6 +252,9 @@ class Config:
     sources: list[Path] = field(default_factory=list)
     # config 層の解決結果を write/archive 側が再利用するためのメタデータ。
     project_dir: Path | None = None
+    # CLI の ``--project-dir`` で名指しされたフォルダ。設定すると、走査・移送・undo はこの中の
+    # 文書だけを対象にする（``project_dir`` は設定を読む場所で、対象は絞らない）。
+    only_project: Path | None = None
     archive_dir_explicit: bool = False
     # archive_dir が利用者自身の global config（~/.docsweep/config.yaml）に書かれていたか。
     # project の .docsweep.yaml は clone した他人のものでありうるので、絶対パスや repo の外を
@@ -294,6 +298,10 @@ class Config:
             if fnmatch(filename, type_def.pattern):
                 return type_def
         return None
+
+
+class ConfigError(ValueError):
+    """設定ファイルか、設定を選ぶ引数の誤り（CLI は文面だけを出して終了コード 2 で止める）。"""
 
 
 def _load_yaml(path: Path) -> dict:
@@ -1243,13 +1251,18 @@ def set_user_setting(
 ) -> Path:
     """``user.name`` / ``user.email`` を ~/.docsweep/config.yaml に書く。
 
-    既存の他キーは温存（YAML 全体を読み込み → ``user:`` セクションだけ書き換え → 全部書き戻す）。
+    ``user:`` の行だけを書き換え、ほかのキー・コメント・並びは残す。
     ``value=None`` でキー削除。書き込み先のパスを返す。
     """
     if key not in SETTABLE_KEYS:
         raise ValueError(t("config.unknown_setting_key", name=key, allowed=sorted(SETTABLE_KEYS)))
     path = global_path or GLOBAL_CONFIG_PATH
-    data = _load_yaml(path) if path.exists() else {}
+    from .atomic import write_atomic
+    from .workspace_migration import section_after_text
+
+    data = _load_yaml(path)
+    text = path.open("r", encoding="utf-8", newline="").read() if path.is_file() else ""
+    raw = copy.deepcopy(data)
     section, name = key.split(".", 1)
     sec = data.get(section) if isinstance(data, dict) else None
     if not isinstance(sec, dict):
@@ -1262,9 +1275,9 @@ def set_user_setting(
         data[section] = sec
     else:
         data.pop(section, None)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as fh:
-        yaml.safe_dump(data, fh, allow_unicode=True, sort_keys=False)
+    after = section_after_text(text, raw, data, section, {name: sec.get(name)})
+    # 設定ファイルが symlink のときは、link を普通のファイルに置き換えず実体のほうを書く。
+    write_atomic(path.resolve(), after)
     return path
 
 

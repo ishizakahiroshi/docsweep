@@ -54,7 +54,14 @@ from ..i18n import t
 from ..models import MoveLogEntry
 from ..provenance import follow_move_safely
 from ..queue_trust import trusted_queue_target
-from ..scan import ALWAYS_SKIP_DIRS, detect_project_root, work_dir_aliases
+from ..scan import (
+    ALWAYS_SKIP_DIRS,
+    detect_project_root,
+    is_in_bases,
+    named_project_bases,
+    refresh_index,
+    work_dir_aliases,
+)
 from .status import (
     STATE_RESTORE_OP,
     STATE_REWRITE_OP,
@@ -259,6 +266,8 @@ class UndoResult:
     failed: list[dict] = field(default_factory=list)
     refs_restored: list[dict] = field(default_factory=list)
     states_restored: list[dict] = field(default_factory=list)
+    # archive した文書がもう無いので飛ばした、``batch_id`` より新しいバッチの文書。
+    skipped: list[dict] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
@@ -270,6 +279,7 @@ class UndoResult:
             "failed": list(self.failed),
             "refs_restored": list(self.refs_restored),
             "states_restored": list(self.states_restored),
+            "skipped": list(self.skipped),
         }
 
 
@@ -542,7 +552,10 @@ def _ref_key(entry: dict) -> tuple[str, str, str, str, str]:
 def _restore_ref_rewrites(
     root: Path, entries: list[dict], bid: str, result: UndoResult
 ) -> None:
-    """バッチの参照書き換えを新しい順に戻す（ファイルを元の場所へ戻す前に行う）。"""
+    """バッチの参照書き換えを新しい順に戻す（ファイルを元の場所へ戻す前に行う）。
+
+    記録の場所は archive の中なので、前の undo で先に戻した文書は、元の場所のほうを書き戻す。
+    """
     restored = {
         _ref_key(e) for e in entries
         if e.get("op") == "ref_restore" and e.get("batch_id") == bid
@@ -551,11 +564,17 @@ def _restore_ref_rewrites(
         e for e in entries
         if e.get("op") == "ref_rewrite" and e.get("batch_id") == bid
     ]
+    restored_items = _RestoredItems(entries)
+    back = {
+        _path_key(str(e["dst"])): str(e["src"]) for e in entries
+        if e.get("op") in _UNDOABLE_MOVE_OPS and e.get("batch_id") == bid and e in restored_items
+    }
     for entry in reversed(rewrites):
         if _ref_key(entry) in restored:
             continue
+        here = back.get(_path_key(str(entry.get("src") or "")))
         try:
-            undone = move_refs.revert_ref_rewrite(entry)
+            undone = move_refs.revert_ref_rewrite({**entry, "src": here} if here else entry)
         except (OSError, UnicodeError, ValueError, ConflictError) as exc:
             result.failed.append({
                 "path": str(entry.get("src") or ""),
@@ -563,9 +582,10 @@ def _restore_ref_rewrites(
                 "error": str(exc),
             })
             continue
+        path, undone.path = undone.path, str(entry["src"])  # 記録は ref_rewrite の行と突き合わせる
         move_refs.log_ref_restore(root, str(entry.get("project") or ""), undone, batch_id=bid)
         result.refs_restored.append({
-            "path": undone.path,
+            "path": path,
             "field": undone.field,
             "from": undone.after,
             "to": undone.before,
@@ -640,24 +660,75 @@ def _restored_project_dir(path: Path, root: Path, config: Config) -> Path | None
     return project
 
 
-def _find_latest_undoable_batch(entries: list[dict]) -> str | None:
+def _find_latest_undoable_batch(
+    entries: list[dict], *, exclude: set[str] | None = None
+) -> str | None:
     """最新の「まだ復元されていない」archive/promote/move バッチの batch_id を返す。
 
     部分復元されたバッチは残りの項目があれば選び直す。全項目が restore
     済みなら飛ばし、次に古いバッチを返す。batch_id を持たない古いエントリは
-    Undo 対象外（None を返す）。
+    Undo 対象外（None を返す）。``exclude`` のバッチも飛ばす。
     """
     restored_items = _RestoredItems(entries)
     for e in reversed(entries):
         if e.get("op") not in _UNDOABLE_MOVE_OPS:
             continue
         bid = e.get("batch_id")
-        if not bid:
+        if not bid or bid in (exclude or ()):
             continue
         if e in restored_items:
             continue
         return bid
     return None
+
+
+def _is_deleted(path: Path) -> bool:
+    """文書が消された（動かされた）と言えるときだけ True。ドライブごと見えないときは False。"""
+    try:
+        path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return not path.anchor or Path(path.anchor).exists()
+    except OSError:
+        return False
+    return False
+
+
+def _pending_items(entries: list[dict], bid: str) -> list[dict]:
+    """バッチ ``bid`` の移動のうち、まだ戻していない行。"""
+    restored_items = _RestoredItems(entries)
+    return [
+        e for e in entries
+        if e.get("batch_id") == bid
+        and e.get("op") in _UNDOABLE_MOVE_OPS
+        and e not in restored_items
+    ]
+
+
+def _entries_in(entries: list[dict], bases: list[Path]) -> list[dict]:
+    """``bases`` の中の文書の行と、その移動に合わせて外の文書（README など）を直した行。
+
+    外の文書の参照は、同じ操作で同じプロジェクトから動かした文書のうち、まだ戻していない物が全部
+    ``bases`` の中のときだけ一緒に戻す（一部だけ戻すと、まだ archive にある文書への参照まで元へ戻る）。
+    """
+    kept: list[tuple[dict, bool]] = [
+        (e, any(e.get(key) and is_in_bases(str(e[key]), bases) for key in ("src", "dst")))
+        for e in entries if isinstance(e, dict)
+    ]
+    restored_items = _RestoredItems([e for e, _is_inside in kept])
+    named: set[tuple[str, str]] = set()
+    left_outside: set[tuple[str, str]] = set()
+    for e, is_inside in kept:
+        if e.get("op") in _UNDOABLE_MOVE_OPS and e.get("batch_id"):
+            key = (str(e.get("batch_id")), str(e.get("project")))
+            if is_inside:
+                named.add(key)
+            elif e not in restored_items:
+                left_outside.add(key)
+    whole = named - left_outside
+    return [
+        e for e, is_inside in kept
+        if is_inside or (str(e.get("batch_id")), str(e.get("project"))) in whole
+    ]
 
 
 def undo_last_batch(*, config: Config) -> UndoResult:
@@ -667,12 +738,19 @@ def undo_last_batch(*, config: Config) -> UndoResult:
     バッチを選ぶ（ts の読めないバッチは後回し。同じ時刻なら roots の並び順で先の root）。
     1 回の操作で複数の root をまたいで移したバッチ（同じ batch_id）は、全部の root で
     まとめて戻す。restore エントリを追記して二重 Undo を防ぐ。
+
+    残りの文書が全部 archive から消されているバッチは戻しようがないので、``skipped`` に出して
+    1 つ前のバッチへ進む（止まり続けると、それより前の archive も戻せない）。飛ばしたことは
+    記録しないので、文書を archive へ戻せば次の undo で戻せる。
     """
     result = UndoResult(batch_id=None)
     logs: list[tuple[Path, list[dict], list[tuple[dict, str]]]] = []
-    candidates: list[tuple[bool, datetime | None, int, str]] = []
-    for index, root in enumerate(config.roots):
+    named = named_project_bases(config)
+    for root in config.roots:
         raw_entries = _read_log(root)
+        if named:
+            # ``--project-dir`` で名指しされたとき、ほかのプロジェクトの文書は戻さない。
+            raw_entries = _entries_in(raw_entries, named)
         # 記録を信頼しない: 実行する行は、その root（か queue の実体）の中の文書だけを指す
         # docsweep の形の行に限る。外れた行はバッチ選びにも使わない（仕込まれた行が利用者の
         # 正規のバッチの undo を塞がないように）。
@@ -686,22 +764,46 @@ def undo_last_batch(*, config: Config) -> UndoResult:
             elif isinstance(e, dict):
                 rejected.append((e, reason))
         logs.append((root, entries, rejected))
-        bid = _find_latest_undoable_batch(entries)
+    passed: set[str] = set()
+    while True:
+        bid = _newest_batch([entries for _root, entries, _rejected in logs], exclude=passed)
+        if bid is None:
+            return result
+        pending = [e for _root, entries, _rejected in logs for e in _pending_items(entries, bid)]
+        if not all(_is_deleted(Path(str(e["dst"]))) for e in pending):
+            break
+        passed.add(bid)
+        result.skipped.extend(
+            {"path": str(e["dst"]), "batch_id": bid, "reason": t("services_archive.undo_source_missing")}
+            for e in pending
+        )
+    result.batch_id = bid
+    for root, entries, rejected in logs:
+        before = len(result.restored)
+        _undo_batch_in_root(root, entries, rejected, bid, config, result)
+        # sweep が索引から外した行を戻す。プロジェクトを調べるのは、索引を使っているときだけ。
+        refresh_index(config, (
+            project for entry in result.restored[before:]
+            if (project := _restored_project_dir(Path(entry.src), root, config)) is not None
+        ))
+    return result
+
+
+def _newest_batch(logs: list[list[dict]], *, exclude: set[str]) -> str | None:
+    """root ごとの移動ログ（roots の並び順）から、いちばん新しい未復元のバッチを選ぶ。"""
+    candidates: list[tuple[bool, datetime | None, int, str]] = []
+    for index, entries in enumerate(logs):
+        bid = _find_latest_undoable_batch(entries, exclude=exclude)
         if bid:
             when = _batch_time(entries, bid)
             candidates.append((when is not None, when, index, bid))
     if not candidates:
-        return result
+        return None
     timed = [c for c in candidates if c[0]]
     if timed:
         newest = max(c[1] for c in timed)  # type: ignore[type-var]
-        bid = min((c for c in timed if c[1] == newest), key=lambda c: c[2])[3]
-    else:
-        bid = min(candidates, key=lambda c: c[2])[3]
-    result.batch_id = bid
-    for root, entries, rejected in logs:
-        _undo_batch_in_root(root, entries, rejected, bid, config, result)
-    return result
+        return min((c for c in timed if c[1] == newest), key=lambda c: c[2])[3]
+    return min(candidates, key=lambda c: c[2])[3]
 
 
 def _undo_batch_in_root(
@@ -713,16 +815,10 @@ def _undo_batch_in_root(
     result: UndoResult,
 ) -> None:
     """1 つの root の移動ログにある、バッチ ``bid`` のまだ戻していない分を戻す。"""
-    restored_items = _RestoredItems(entries)
     # A previous undo may have restored only some entries in a batch.  Do
     # not attempt to move those files a second time; continue with the
     # remaining items in the same batch.
-    batch = [
-        e for e in entries
-        if e.get("batch_id") == bid
-        and e.get("op") in _UNDOABLE_MOVE_OPS
-        and e not in restored_items
-    ]
+    batch = _pending_items(entries, bid)
     if not any(e.get("batch_id") == bid for e in entries) and not any(
         e.get("batch_id") == bid for e, _reason in rejected
     ):

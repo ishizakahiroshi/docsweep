@@ -1113,49 +1113,88 @@ def _config_after_text_preserving(
         end = _entry_span(lines, index, 0)
         lines[index:end] = _yaml_entry_lines(key, desired[key], "", newline)
 
-    tracking = desired["release_tracking"]
-    current = raw.get("release_tracking")
-    index = _find_key(lines, "release_tracking", "")
-    if index is None:
-        if "release_tracking" in raw:
-            return None
-        append(_yaml_entry_lines("release_tracking", tracking, "", newline))
-    else:
-        end = _entry_span(lines, index, 0)
-        head_value = _line_body(lines[index]).split(":", 1)[1].strip()
-        block = isinstance(current, dict) and (not head_value or head_value.startswith("#"))
-        children = [
-            line for line in lines[index + 1:end] if _is_continuation(line, 0)
-        ]
-        if not block or not children:
-            lines[index:end] = _yaml_entry_lines("release_tracking", tracking, "", newline)
-        else:
-            first = _line_body(children[0])
-            child_indent = first[: len(first) - len(first.lstrip(" \t"))]
-            for child_key, value in tracking_updates.items():
-                if isinstance(current, dict) and child_key in current and current[child_key] == value:
-                    continue
-                end = _entry_span(lines, index, 0)
-                child = _find_key(lines, str(child_key), child_indent, index + 1, end)
-                new_lines = _yaml_entry_lines(str(child_key), value, child_indent, newline)
-                if child is None:
-                    if isinstance(current, dict) and child_key in current:
-                        return None
-                    if not lines[end - 1].endswith(("\n", "\r")):
-                        lines[end - 1] = lines[end - 1] + newline
-                    lines[end:end] = new_lines
-                    continue
-                child_end = _entry_span(lines, child, len(child_indent))
-                lines[child:child_end] = new_lines
+    if not _update_section_lines(
+        lines, "release_tracking", raw, desired, updates=tracking_updates, newline=newline
+    ):
+        return None
+    return _checked_yaml(bom + "".join(lines), desired)
 
-    after = bom + "".join(lines)
+
+def _update_section_lines(
+    lines: list[str], section: str, raw: dict, desired: dict, *, updates: dict, newline: str
+) -> bool:
+    """``section:`` の下の ``updates`` のキーの行だけを書き換える。書けない形なら ``False``。
+
+    ``updates`` の値が ``None`` のキーは、その行を消す。
+    """
+    current = raw.get(section)
+    index = _find_key(lines, section, "")
+    if index is None:
+        if section in raw:
+            return False
+        if section not in desired:
+            return True
+        if lines and not lines[-1].endswith(("\n", "\r")):
+            lines[-1] = lines[-1] + newline
+        lines.extend(_yaml_entry_lines(section, desired[section], "", newline))
+        return True
+    end = _entry_span(lines, index, 0)
+    if section not in desired:
+        del lines[index:end]
+        return True
+    head_value = _line_body(lines[index]).split(":", 1)[1].strip()
+    block = isinstance(current, dict) and (not head_value or head_value.startswith("#"))
+    children = [line for line in lines[index + 1:end] if _is_continuation(line, 0)]
+    if not block or not children:
+        lines[index:end] = _yaml_entry_lines(section, desired[section], "", newline)
+        return True
+    first = _line_body(children[0])
+    child_indent = first[: len(first) - len(first.lstrip(" \t"))]
+    for child_key, value in updates.items():
+        known = isinstance(current, dict) and child_key in current
+        if known and isinstance(current, dict) and current[child_key] == value:
+            continue
+        end = _entry_span(lines, index, 0)
+        child = _find_key(lines, str(child_key), child_indent, index + 1, end)
+        new_lines = (
+            [] if value is None
+            else _yaml_entry_lines(str(child_key), value, child_indent, newline)
+        )
+        if child is None:
+            if known:
+                return False
+            if not lines[end - 1].endswith(("\n", "\r")):
+                lines[end - 1] = lines[end - 1] + newline
+            lines[end:end] = new_lines
+            continue
+        child_end = _entry_span(lines, child, len(child_indent))
+        lines[child:child_end] = new_lines
+    return True
+
+
+def section_after_text(text: str, raw: dict, desired: dict, section: str, updates: dict) -> str:
+    """設定ファイルの ``section:`` だけを変えた全文を返す（コメント・並び・改行は残す）。
+
+    行単位で書けない形（読み直すと値が合わない）のときだけ、全体を書き直す。
+    """
+    bom = "\ufeff" if text.startswith("\ufeff") else ""
+    body = text[len(bom):]
+    newline = "\r\n" if "\r\n" in body else "\n"
+    lines = body.splitlines(keepends=True)
+    if _update_section_lines(lines, section, raw, desired, updates=updates, newline=newline):
+        after = _checked_yaml(bom + "".join(lines), desired)
+        if after is not None:
+            return after
+    return yaml.safe_dump(desired, allow_unicode=True, sort_keys=False)
+
+
+def _checked_yaml(after: str, desired: dict) -> str | None:
+    """読み直した値が ``desired`` と一致するときだけ全文を返す。"""
     try:
         reread = yaml.safe_load(after)
     except yaml.YAMLError:
         return None
-    if reread != desired:
-        return None
-    return after
+    return after if (reread or {}) == desired else None
 
 
 def _config_after_text(path: Path, action: dict) -> str:

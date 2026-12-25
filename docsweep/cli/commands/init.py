@@ -58,10 +58,15 @@ def cmd_undo(args: argparse.Namespace) -> int:
         "failed": list(res.failed),
         "refs_restored": list(res.refs_restored),
         "states_restored": list(res.states_restored),
+        "skipped": list(res.skipped),
     }
     if getattr(args, "json", False):
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
+        if res.skipped:
+            print(t("cli_init.undo_skipped", count=len(res.skipped)))
+            for item in res.skipped:
+                print(f"  {item['path']}")
         if not res.batch_id:
             print(t("cli_init.undo_nothing"))
             return 1
@@ -80,4 +85,4 @@ def cmd_undo(args: argparse.Namespace) -> int:
             print(t("cli_init.undo_failed", count=len(res.failed)))
             for f in res.failed:
                 print(f"  {f}")
-    return 1 if res.failed and not res.restored else 0
+    return 1 if (res.failed or res.skipped) and not res.restored else 0

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from ..atomic import write_atomic
 from ..config import Config, config_for_project
-from ..detect import _H1_RE, mask_code_fences
+from ..detect import find_h1
 from ..i18n import t
 from ..queue_trust import declared_linked_queue_doc
 from ..work_queue import ensure_write_allowed, find_project_dir
@@ -61,8 +61,7 @@ def update_content(
         raise ContentValidationError(t("services_content.empty"))
 
     warnings: list[str] = []
-    masked = mask_code_fences(new_content)
-    if not _H1_RE.search(masked):
+    if not find_h1(new_content.removeprefix("\ufeff")):
         warnings.append(t("services_content.h1_missing"))
     from ..secrets_guard import enforce_secret_policy, format_warnings
     effective_config = config

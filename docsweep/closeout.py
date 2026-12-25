@@ -18,9 +18,9 @@ from typing import Any
 from .config import Config, DEFAULT_PROJECT_MARKERS, load_config
 from .detect import (
     _H1_LABEL_RE,
-    _H1_RE,
     Detection,
     detect_status,
+    find_h1,
     mask_code_fences,
     mask_inline_code,
 )
@@ -261,7 +261,7 @@ def _sections(text: str) -> list[tuple[str, str, str]]:
 def _doc_lang(text: str, config: Config) -> str:
     """文書の言語。H1 のラベルの表記（``[計画]`` / ``[Planned]``）から決め、ラベルが無い・
     読めないときは設定の文書の言語（``services/status.py`` がラベルを書き換えるときと同じ決め方）。"""
-    m = _H1_RE.search(mask_code_fences(text))
+    m = find_h1(text)
     if m:
         lm = _H1_LABEL_RE.match(m.group(1).strip())
         if lm:

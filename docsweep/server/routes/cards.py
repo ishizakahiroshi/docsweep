@@ -177,6 +177,21 @@ def post_due(
     return JSONResponse(res.to_dict())
 
 
+def _with_document_newlines(path: Path, content: str) -> str:
+    """編集欄から届いた本文（改行は LF）を、元の文書の改行にそろえる。
+
+    ブラウザの textarea は CRLF を LF に変えるので、そのまま書くと 1 行直しただけの文書の
+    全行が変わる。CR を含む本文は、呼び出し側が決めた改行としてそのまま書く。
+    """
+    if "\r" in content:
+        return content
+    data = path.read_bytes()
+    crlf = data.count(b"\r\n")
+    if crlf * 2 <= data.count(b"\n"):
+        return content
+    return content.replace("\n", "\r\n")
+
+
 @router.post("/api/cards/content")
 def post_content(
     request: Request,
@@ -193,7 +208,7 @@ def post_content(
     try:
         res = update_content(
             resolved,
-            content,
+            _with_document_newlines(resolved, content),
             expected_mtime=expected,
             config=request.app.state.docsweep.config,
             allow_sensitive=allow_sensitive,

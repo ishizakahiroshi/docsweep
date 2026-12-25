@@ -17,7 +17,7 @@ from pathlib import Path
 from ..archive import _move_log_lock, _now_iso, append_move_log
 from ..atomic import update_line
 from ..config import Config
-from ..detect import _H1_LABEL_RE, _H1_RE, mask_code_fences
+from ..detect import _H1_LABEL_RE, find_h1
 from ..i18n import t
 from ..models import MoveLogEntry
 from ..okf import is_okf_lifecycle_status
@@ -83,7 +83,7 @@ class UpdateStatusResult:
 def _current_h1(text: str) -> tuple[str | None, str | None]:
     """(label_token, title) を H1 から抽出。ラベル無 H1 / H1 無は (None, title|None)。"""
     text, _bom = _without_bom(text)
-    m = _H1_RE.search(mask_code_fences(text))
+    m = find_h1(text)
     if not m:
         return None, None
     captured = m.group(1)
@@ -186,7 +186,7 @@ def update_status(
         # BOM 付きの文書でも 1 行目の H1 を見つけられるよう、BOM を外して探し、戻すときに付け直す
         # （検出側の detect_status も BOM を外して読む）。
         text, bom = _without_bom(source)
-        m = _H1_RE.search(mask_code_fences(text))
+        m = find_h1(text)
         if not m:
             # H1 が無い場合、本ヘルパは H1 を新設しない（破壊しない方針）。
             raise StatusValidationError(t("services_status.h1_not_found", path=abs_path))
@@ -368,6 +368,14 @@ def log_state_restore(root: Path, project: str, entry: dict, *, batch_id: str) -
         )
 
 
+def revert_status_update(result: UpdateStatusResult) -> None:
+    """``update_status`` の直後の移送が失敗したとき、書き換えたラベルと状態を元へ戻す。"""
+    for field_name, before, after in reversed(state_rewrites(result)):
+        revert_state_rewrite(
+            {"src": result.path, "field": field_name, "before": before, "after": after}
+        )
+
+
 def revert_state_rewrite(entry: dict) -> None:
     """``state_rewrite`` の 1 行を書き戻す。
 
@@ -391,7 +399,7 @@ def revert_state_rewrite(entry: dict) -> None:
 
         def _xform(source: str) -> str:
             body, bom = _without_bom(source)
-            m = _H1_RE.search(mask_code_fences(body))
+            m = find_h1(body)
             if not m:
                 raise StatusValidationError(t("services_status.h1_not_found", path=path))
             captured = m.group(1)

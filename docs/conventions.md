@@ -492,4 +492,4 @@ python -m docsweep closeout-check \
 1. `templates/CLAUDE.md` の内容を自分のプロジェクトの `CLAUDE.md` に取り込む。
 2. Codex も使うなら `templates/AGENTS.md` を置く（CLAUDE.md を参照するだけの薄いファイル）。
 3. `templates/.docsweep.yaml` をプロジェクトに置き、スキャンルートと陳腐化日数を設定。
-4. `python -m docsweep --dry-run` で挙動を確認してから `--auto` で運用に乗せる。
+4. `python -m docsweep sweep --dry-run` で何が移るかを確認してから、`python -m docsweep sweep` で運用に乗せる。

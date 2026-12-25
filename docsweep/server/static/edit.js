@@ -94,8 +94,52 @@
     }
   }
 
+  // 本文の編集欄に、まだ保存していない変更があるか。
+  function isDirty() {
+    const ta = $(".ep-textarea");
+    return !!ta && editable && ta.value !== originalContent;
+  }
+
+  // 原文を編集欄へ入れる。textarea は改行を LF にそろえるので、差分の基準には入れた後の値を使う
+  // （CRLF の文書で全行が変更に見えないように。保存時にサーバーが元の改行へ戻す）。
+  function fillEditor(raw) {
+    const ta = $(".ep-textarea");
+    if (!ta) return;
+    ta.value = raw.content;
+    originalContent = ta.value;
+    editable = true;
+    ta.disabled = false;
+    if (raw.mtime) currentMtime = String(raw.mtime);
+  }
+
+  // owner / tags などを保存したあと、編集欄の原文も読み直す。古い原文のまま本文を保存すると、
+  // 先に保存した項目が消える。
+  async function refreshEditor() {
+    const path = currentPath;
+    const seq = loadSeq;
+    const raw = await loadRawContent(path);
+    if (seq !== loadSeq) return;
+    if (raw && typeof raw.content === "string") {
+      fillEditor(raw);
+      return;
+    }
+    editable = false;
+    originalContent = "";
+    const ta = $(".ep-textarea");
+    if (ta) {
+      ta.value = "";
+      ta.disabled = true;
+      ta.placeholder = DS_T("edit_unavailable");
+    }
+  }
+
+  window.addEventListener("beforeunload", (e) => {
+    if (isDirty()) e.preventDefault();
+  });
+
   async function loadEditPane(card) {
     if (!card) return;
+    if (isDirty() && !window.confirm(DS_T("discard_confirm"))) return;
     const seq = ++loadSeq;
     currentPath = card.dataset.path;
     currentMtime = card.dataset.mtime;
@@ -133,15 +177,9 @@
     const ta = $(".ep-textarea");
     if (ta) {
       if (raw && typeof raw.content === "string") {
-        ta.value = raw.content;
-        originalContent = raw.content;
-        editable = true;
-        ta.disabled = false;
         // raw の mtime を優先する（カードの dataset.mtime は board レンダリング時点・最新ではない）。
-        if (raw.mtime) {
-          currentMtime = String(raw.mtime);
-          if (mtimeLabel) mtimeLabel.textContent = DS_T("mtime_label", currentMtime);
-        }
+        fillEditor(raw);
+        if (mtimeLabel) mtimeLabel.textContent = DS_T("mtime_label", currentMtime);
       } else {
         // 生 MD を取れなければ編集させない（プレビューの文字列で本文を置き換えない）。
         ta.value = "";
@@ -242,6 +280,7 @@
   async function saveOkf() {
     const section = document.querySelector(".ep-okf");
     if (!section) return;
+    if (isDirty()) { window.alert(DS_T("save_body_first")); return; }
     const owner = section.querySelector("[data-bind='owner']").value || "";
     const tags = section.querySelector("[data-bind='tags']").value || "";
     const related = section.querySelector("[data-bind='related']").value || "";
@@ -251,9 +290,15 @@
     let lastOk = null;
     for (const [field, value] of [["owner", owner], ["tags", tags], ["related", related], ["review_status", reviewStatus]]) {
       const r = await postOkfField(field, value);
-      if (r === null) { if (status) status.textContent = DS_T("okf_aborted", field); return; }
+      if (r === null) {
+        if (status) status.textContent = DS_T("okf_aborted", field);
+        // 途中まで保存できた分があるので、原文は読み直しておく。
+        if (lastOk) await refreshEditor();
+        return;
+      }
       lastOk = r;
     }
+    await refreshEditor();
     if (status) status.textContent = DS_T("okf_saved", currentMtime);
     if (typeof window.__docsweepReloadBoard === "function") {
       window.__docsweepReloadBoard();
@@ -262,6 +307,7 @@
 
   async function claim(unclaim) {
     if (!currentPath) return;
+    if (isDirty()) { window.alert(DS_T("save_body_first")); return; }
     const sp = new URLSearchParams();
     sp.set("token", TOKEN);
     sp.set("path", currentPath);
@@ -280,12 +326,35 @@
     if (body && body.new_mtime) currentMtime = String(body.new_mtime);
     const ownerInput = document.querySelector(".ep-okf [data-bind='owner']");
     if (ownerInput) ownerInput.value = (body && body.owner) || "";
+    await refreshEditor();
     if (typeof window.__docsweepReloadBoard === "function") {
       window.__docsweepReloadBoard();
     }
   }
 
+  // プレビューの「エディタで開く」「フォルダを開く」。
+  async function openOutside(action, path) {
+    const sp = new URLSearchParams();
+    sp.set("token", TOKEN);
+    sp.set("path", path);
+    const res = await fetch(action === "open" ? "/api/open" : "/api/reveal", {
+      method: "POST",
+      headers: { "X-Docsweep-Token": TOKEN, "Content-Type": "application/x-www-form-urlencoded" },
+      body: sp.toString(),
+    });
+    if (res.ok) return;
+    const body = await res.json().catch(() => null);
+    window.alert(DS_T("open_failed", body && body.detail ? body.detail : DS_T("http_status", res.status)));
+  }
+
   document.addEventListener("click", (e) => {
+    const outside = e.target.closest
+      && e.target.closest(".ep-preview [data-action='open'], .ep-preview [data-action='reveal']");
+    if (outside) {
+      e.preventDefault();
+      openOutside(outside.dataset.action, outside.dataset.path || currentPath);
+      return;
+    }
     const tab = e.target.closest && e.target.closest(".ep-tab");
     if (tab) { setTab(tab.dataset.tab); return; }
     const saveBtn = e.target.closest && e.target.closest("[data-action='save-content']");

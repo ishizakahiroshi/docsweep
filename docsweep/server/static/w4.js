@@ -133,6 +133,7 @@
       btn.title = on ? T("unsnooze_action") : T("snooze_action");
     }
     renderStateBadge(card, "snooze-badge", on, T("snooze_badge"));
+    if (window.__docsweepUpdateBulkBar) window.__docsweepUpdateBulkBar();
   }
 
   function renderStateBadge(card, cls, on, text) {
@@ -167,6 +168,7 @@
       const on = document.body.dataset.showSnoozed !== "1";
       applyShowSnoozed(on);
       store(LS.showSnoozed, on ? "1" : "0");
+      if (window.__docsweepUpdateBulkBar) window.__docsweepUpdateBulkBar();
     });
   }
 

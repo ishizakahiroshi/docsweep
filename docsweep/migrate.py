@@ -233,6 +233,13 @@ def plan_migration(
         if rec.type is None:
             continue
         path = Path(rec.path)
+        if path.suffix.lower() != ".md":
+            # HTML の先頭に YAML を書くと、DOCTYPE が効かなくなり、その文字がページに出る。
+            result.skipped.append(MigratePlan(
+                path=rec.path, doc_type=rec.type, status=rec.state or "?",
+                skipped_reason=t("migrate.not_markdown"),
+            ))
+            continue
         try:
             text = path.open("r", encoding="utf-8", newline="").read()
         except (OSError, UnicodeDecodeError) as e:

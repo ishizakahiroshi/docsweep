@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
 import sys
@@ -38,16 +39,20 @@ def _persist_release_tracking_choice(
     archive_group_by: str = "minor",
     archive_dir: str | None = None,
 ) -> None:
-    """Persist only the first-run release choice while preserving other YAML."""
+    """Persist only the first-run release choice while preserving other YAML and comments."""
     from ...i18n import t
+    from ...workspace_migration import _config_after_text_preserving
 
     config_path = project_dir / ".docsweep.yaml"
+    text = ""
     if config_path.is_file():
-        raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+        text = config_path.open("r", encoding="utf-8", newline="").read()
+        raw = yaml.safe_load(text) or {}
         if not isinstance(raw, dict):
             raise ValueError(t("cli_write.config_root_not_map", path=config_path))
     else:
         raw = {}
+    original = copy.deepcopy(raw)
     tracking = raw.get("release_tracking")
     tracking = dict(tracking) if isinstance(tracking, dict) else {}
     tracking["mode"] = mode
@@ -72,10 +77,10 @@ def _persist_release_tracking_choice(
         raw["archive_partition"] = "release"
         raw["archive_dir"] = archive_dir
     raw["release_tracking"] = tracking
-    write_atomic(
-        config_path,
-        yaml.safe_dump(raw, allow_unicode=True, sort_keys=False),
-    )
+    after = _config_after_text_preserving(text, original, raw, tracking_updates=tracking)
+    if after is None:
+        after = yaml.safe_dump(raw, allow_unicode=True, sort_keys=False)
+    write_atomic(config_path, after)
 
 
 def _first_run_release_setup(
@@ -850,6 +855,7 @@ def cmd_new(args: argparse.Namespace) -> int:
     from ...i18n import t
     from ...provenance import AIMetadata, ProvenanceError, initialize_document, validate_model_source
     from ...provenance_hint import warn_if_unresolved
+    from ...scan import refresh_index
     from ...similar_guard import find_similar_open
     from ...templates_gen import new_doc, new_split_plans
     from ...work_queue import find_project_dir
@@ -948,6 +954,11 @@ def cmd_new(args: argparse.Namespace) -> int:
             metadata=metadata,
         )
 
+    def update_index() -> None:
+        # 索引は index-sync が個人の設定で作るので、同じ設定で更新する。
+        global_cfg = load_config(global_path=Path(args.config) if getattr(args, "config", None) else None)
+        refresh_index(global_cfg, [project_dir])
+
     provenance_active = bool(cfg.provenance_enabled or cfg.provenance_manager == "repo")
 
     def ledger_snapshot() -> bytes | None:
@@ -1008,6 +1019,7 @@ def cmd_new(args: argparse.Namespace) -> int:
                 print(t("cli_write.created_due", path=d.path, due=d.due))
             else:
                 print(t("cli_write.created", path=d.path))
+        update_index()
         if any(result and result.get("status") == "delegated" for result in provenance_results):
             print(t("cli_write.provenance_delegated_repo"))
         elif len(created) > 1 and provenance_results[1] is not None:
@@ -1055,6 +1067,7 @@ def cmd_new(args: argparse.Namespace) -> int:
         print(t("cli_write.created_due", path=doc.path, due=doc.due))
     else:
         print(t("cli_write.created", path=doc.path))
+    update_index()
     if provenance_result and provenance_result.get("status") == "delegated":
         skill = provenance_result.get("delegate_skill") or t("cli_write.repo_skill")
         print(t("cli_write.provenance_delegated", skill=skill))

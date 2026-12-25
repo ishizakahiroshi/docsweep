@@ -6,8 +6,9 @@ import argparse
 from pathlib import Path
 
 from .. import __version__
-from ..config import SECRET_POLICIES, WORK_POLICIES, load_config
+from ..config import SECRET_POLICIES, WORK_POLICIES, ConfigError, load_config
 from ..i18n import SUPPORTED_LANGS, t
+from ..scan import limit_to_project
 
 
 def _add_lang_arg(p: argparse.ArgumentParser, *, nested: bool = False) -> None:
@@ -52,17 +53,31 @@ def _non_negative_int(value: str) -> int:
     return parsed
 
 
-def _build_config(args: argparse.Namespace):
+def _build_config(args: argparse.Namespace, *, all_projects: bool = False):
+    """引数から設定を作る。``all_projects`` は、``--project-dir`` で対象を絞らないコマンド用。"""
     explicit = list(getattr(args, "roots", None) or [])
     explicit += list(getattr(args, "paths", None) or [])
     global_path = Path(args.config) if getattr(args, "config", None) else None
     project_dir = Path(args.project_dir) if getattr(args, "project_dir", None) else None
-    cfg = load_config(
-        project_dir=project_dir,
-        explicit_roots=explicit or None,
-        profile=getattr(args, "profile", None),
-        global_path=global_path,
-    )
+    try:
+        cfg = load_config(
+            project_dir=project_dir,
+            explicit_roots=explicit or None,
+            profile=getattr(args, "profile", None),
+            global_path=global_path,
+        )
+    except ConfigError:
+        raise
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from exc
+    if project_dir is not None:
+        if not project_dir.is_dir():
+            # 打ち間違いを「対象なし」と答えない。
+            raise ConfigError(t("config.project_dir_not_dir", path=project_dir))
+        if not all_projects:
+            limit_to_project(
+                cfg, project_dir, explicit_roots=bool(explicit or getattr(args, "profile", None))
+            )
     # --lang は表示言語だけを変える（main() が argv から先に読む）。cfg.lang は文書の言語なので
     # 上書きしない。設定で言語を決めていないときは Config.document_lang() が表示言語を使う。
     if getattr(args, "work_dir", None):

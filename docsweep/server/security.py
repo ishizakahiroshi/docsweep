@@ -55,7 +55,7 @@ def check_token(
         token_q,
     )
     if any(
-        candidate is not None and secrets.compare_digest(candidate, expected)
+        candidate is not None and secrets.compare_digest(candidate.encode(), expected.encode())
         for candidate in candidates
     ):
         return

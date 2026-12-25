@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -148,3 +149,21 @@ def test_write_atomic_does_not_create_docsweep_dir(tmp_path: Path):
 
     update_line(f, transform=_xform)
     assert not (proj / ".docsweep").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX の権限の話")
+def test_rewrites_keep_the_file_mode(tmp_path: Path) -> None:
+    """mkstemp の 0600 が、置き換えた文書に残らないこと。"""
+    target = tmp_path / "doc.md"
+    target.write_text("a\n", encoding="utf-8")
+    for mode in (0o644, 0o755, 0o640):
+        os.chmod(target, mode)
+        write_atomic(target, f"{mode}\n")
+        assert target.stat().st_mode & 0o777 == mode
+        update_line(target, transform=lambda text: text + "x\n")
+        assert target.stat().st_mode & 0o777 == mode
+
+    plain, created = tmp_path / "plain.md", tmp_path / "created.md"
+    plain.write_text("a\n", encoding="utf-8")
+    write_atomic(created, "a\n")
+    assert created.stat().st_mode & 0o777 == plain.stat().st_mode & 0o777

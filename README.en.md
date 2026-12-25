@@ -108,15 +108,8 @@ python -m docsweep triage
 python -m docsweep serve --root D:\dev
 python -m docsweep mcp
 
-# MCP registration example (~\.claude\mcp.json) — an absolute path stays stable across Python switches
-# {
-#   "mcpServers": {
-#     "docsweep": {
-#       "command": "C:\\Tools\\Python312\\python.exe",
-#       "args": ["-m", "docsweep", "mcp"]
-#     }
-#   }
-# }
+# Register with Claude Code (for every project). An absolute Python path keeps working across version switches
+claude mcp add --scope user docsweep -- "C:\Tools\Python312\python.exe" -m docsweep mcp
 # Replace Python312 with your actual version. Check: `where python` or `python -c "import sys; print(sys.executable)"`
 ```
 
@@ -138,15 +131,8 @@ python3 -m docsweep triage
 python3 -m docsweep serve --root ~/dev
 python3 -m docsweep mcp
 
-# MCP registration example (~/.claude/mcp.json)
-# {
-#   "mcpServers": {
-#     "docsweep": {
-#       "command": "/opt/homebrew/bin/python3",
-#       "args": ["-m", "docsweep", "mcp"]
-#     }
-#   }
-# }
+# Register with Claude Code (for every project)
+claude mcp add --scope user docsweep -- /opt/homebrew/bin/python3 -m docsweep mcp
 # Find your Python path with `which python3`
 ```
 
@@ -178,15 +164,8 @@ python3 -m docsweep triage
 python3 -m docsweep serve --root ~/dev
 python3 -m docsweep mcp
 
-# MCP registration example (~/.claude/mcp.json) — point to the absolute path of the venv Python
-# {
-#   "mcpServers": {
-#     "docsweep": {
-#       "command": "/home/you/.venvs/docsweep/bin/python", doxguard: allow /home/you/; secrets-scan: allow
-#       "args": ["-m", "docsweep", "mcp"]
-#     }
-#   }
-# }
+# Register with Claude Code (for every project) — point to the venv Python
+claude mcp add --scope user docsweep -- ~/.venvs/docsweep/bin/python -m docsweep mcp
 # Find your Python path with `which python3`
 ```
 
@@ -229,7 +208,7 @@ python -m docsweep cross --explain plan_x.md   # Score breakdown
 
 # Extract plan/bugfix/pending drafts from conversation history (heuristic / LLM mock)
 python -m docsweep capture --from clipboard
-python -m docsweep capture --from file ./conv.md --save-all
+python -m docsweep capture --from file --file ./conv.md --save-all
 
 # Check consistency between a plan's "files to change" and the actual implementation
 python -m docsweep linkcheck --json
@@ -247,7 +226,7 @@ python -m docsweep graph --json
 # Extract similar pairs between archive and active docs (embedding opt-in / Jaccard by default)
 python -m docsweep resurrect --threshold 0.5
 
-# SQLite index at ~/.docsweep/index.db
+# SQLite index at ~/.docsweep/index.db (once created, new, sweep and undo refresh their own project in it)
 python -m docsweep index-sync               # Incremental ingest (fast)
 python -m docsweep index-rebuild            # Full rebuild
 python -m docsweep index-watch              # Auto-sync via file watching (requires watchdog)
@@ -529,6 +508,9 @@ python -m docsweep scan --all --project docsweep --json
 
 # "Compressed JSON overview of the docsweep project"
 python -m docsweep summary --project docsweep
+
+# Or point at the folder (only documents inside it are touched, and its .docsweep.yaml is read)
+python -m docsweep sweep --dry-run --project-dir ./many-ai-cli
 ```
 
 > The narrowing **keeps the scan roots fixed and filters afterwards**. Even if a project's

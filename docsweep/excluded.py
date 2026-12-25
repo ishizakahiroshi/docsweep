@@ -100,6 +100,24 @@ def filter_records_by_excluded(records: list, *, path: Path | None = None) -> li
     return [r for r in records if _norm(getattr(r, "project_root", "") or "") not in excl]
 
 
+def resolve_project_root(value: str, config, *, allow_relative: bool = False) -> str | None:
+    """除外の対象に渡された値（絶対パスか、一意なプロジェクト名）を root のパスにする。
+
+    当たらなければ ``None``。名前をそのまま相対パスとして記録すると、実在しない場所が除外に入り、
+    本物のプロジェクトは除外されないまま成功に見える。``allow_relative`` は、いまのフォルダからの
+    相対パスを受ける CLI 用（実在するフォルダだけ）。
+    """
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if Path(text).is_absolute():
+        return text
+    if allow_relative and Path(text).is_dir():
+        return os.path.abspath(text)
+    roots = [p["root"] for p in list_known_projects(config) if p["name"] == text]
+    return roots[0] if len(roots) == 1 else None
+
+
 def list_known_projects(config) -> list[dict]:
     """スキャンで見えるプロジェクト + 除外状態（生 scan・除外適用前）。"""
     from .scan import scan as raw_scan

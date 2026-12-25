@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from ..config import ConfigError
 from .parser import _build_config, build_parser
 from .commands.read import cmd_activity, cmd_brief, cmd_closeout_check, cmd_context, cmd_cookbook, cmd_cross, cmd_demo, cmd_day, cmd_doctor, cmd_export, cmd_find, cmd_graph, cmd_history, cmd_intent, cmd_linkcheck, cmd_list, cmd_okf_check, cmd_okf_profiles, cmd_pending, cmd_project, cmd_report, cmd_resurrect, cmd_scan, cmd_show, cmd_stale, cmd_summary, cmd_timeline, cmd_triage
 from .commands.write import cmd_apply, cmd_auto_triage, cmd_capture, cmd_claim, cmd_fix_conflict, cmd_fix_related, cmd_migrate_frontmatter, cmd_new, cmd_promote, cmd_sweep, cmd_target_release_set
@@ -248,6 +249,9 @@ def _main(raw: list[str]) -> int:
         # raw traceback ではなく短い指示を出して exit 2 で返す。
         print(t("cli_main.output_encoding", encoding=exc.encoding), file=sys.stderr)
         _print_doc_hint("console.encoding")
+        return 2
+    except ConfigError as exc:
+        print(str(exc), file=sys.stderr)
         return 2
     try:
         from ..hints import suggest_after_command

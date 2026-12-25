@@ -13,7 +13,7 @@ from ..parser import _build_config
 def cmd_index(args: argparse.Namespace) -> int:
     from ...aggregate_index import write_index
 
-    cfg = _build_config(args)
+    cfg = _build_config(args, all_projects=True)
     json_path, md_path = write_index(cfg)
     print(t("cli_index.generated", md_path=md_path, json_path=json_path))
     return 0
@@ -23,7 +23,7 @@ def cmd_index_sync(args: argparse.Namespace) -> int:
     """SQLite 索引へ差分同期。``projects.search_paths`` 配下を走査して mtime 差分のみ更新。"""
     from ...scan import sync_index
 
-    cfg = _build_config(args)
+    cfg = _build_config(args, all_projects=True)
     stats = sync_index(cfg, full=False, prune_projects=getattr(args, "prune_projects", False))
     payload = {
         "projects": stats.projects,
@@ -58,7 +58,7 @@ def cmd_index_rebuild(args: argparse.Namespace) -> int:
     from ... import index as db
     from ...scan import sync_index
 
-    cfg = _build_config(args)
+    cfg = _build_config(args, all_projects=True)
     stats = sync_index(cfg, full=True, prune_projects=getattr(args, "prune_projects", False))
 
     reclaimed_bytes = 0
@@ -230,7 +230,7 @@ def cmd_index_watch(args: argparse.Namespace) -> int:
 
     from ...scan import _expand_search_paths, sync_index
 
-    cfg = _build_config(args)
+    cfg = _build_config(args, all_projects=True)
     roots = _expand_search_paths(cfg)
     if not roots:
         print(t("cli_index.watch_no_roots"), file=sys.stderr)

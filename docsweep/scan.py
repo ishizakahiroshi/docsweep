@@ -7,14 +7,26 @@ fnmatch する best-effort 実装（v0.1.0）。プロジェクト＝スキャ�
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
+import sqlite3
+import sys
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from fnmatch import fnmatch
 from pathlib import Path
 
-from .config import Config, TypeDef, project_work_settings, resolve_work_dir
+from .config import (
+    Config,
+    TypeDef,
+    archive_partition_for_project,
+    archive_route_for_project,
+    project_work_settings,
+    release_tracking_for_project,
+    resolve_work_dir,
+)
 from .detect import Detection, detect_status, extract_summary
 from .i18n import t
 from .models import FileRecord
@@ -120,16 +132,122 @@ def _is_followable_queue_link(
         return False
 
 
-def scan_root(root: Path, config: Config) -> list[ScannedDoc]:
-    """1 つのスキャンルート配下を走査し ScannedDoc のリストを返す。"""
-    root = root.resolve()
-    if not root.is_dir():
-        return []
+def _dir_key(path: Path) -> str:
+    return os.path.normcase(os.path.abspath(path))
 
+
+def _project_archive_dirs(project_root: Path, config: Config) -> tuple[set[str], set[str]]:
+    """プロジェクト自身の設定で決まる archive の場所を返す（降りないフォルダ, 版の箱が並ぶ親）。
+
+    archive 先はプロジェクトごとに違うので、起動時に読んだ設定の名前だけで除くと、移した文書を
+    次の走査でまた拾う。別のプロジェクトの同じ名前のフォルダを落とさないよう、実際のパスで持つ。
+    作業 queue を含む場所（``archive_dir: docs`` など）は除かない。queue ごと見えなくなるため。
+    移す段階で拒む場所（``../other/docs/local`` のように project の外を指す設定）も除かない。
+    clone した他人の設定ひとつで、別のプロジェクトの文書が一覧から消えるため。
+    """
+    from .engine import check_archive_route
+
+    try:
+        route = archive_route_for_project(project_root, config)
+        if route.source.startswith("explicit_"):
+            check_archive_route(project_root, route, config)
+        archive_dir = route.archive_dir
+        queue = resolve_work_dir(project_root, project_work_settings(project_root, config)[0])
+        by_release = (
+            release_tracking_for_project(config, project_root).enabled
+            and archive_partition_for_project(config, project_root) == "release"
+        )
+    except (OSError, ValueError):
+        return set(), set()  # 壊れた設定は、文書を移す段階で失敗として出る
+    versioned = bool(
+        _RELEASE_ARCHIVE_BUCKET_RE.fullmatch(archive_dir.replace("\\", "/").rstrip("/").split("/")[-1])
+    )
+    target = project_root / archive_dir
+    if versioned and by_release:
+        target = target.parent
+    skip: set[str] = set()
+    box_parents: set[str] = set()
+    # queue を link で外へ出しているときは、字面と実体のどちらかが中にあれば queue を含む場所。
+    queues = (queue, queue.resolve())
+    for base in (target, target.resolve()):
+        base = Path(os.path.abspath(base))
+        if not any(queue_dir.is_relative_to(base) for queue_dir in queues):
+            skip.add(_dir_key(base))
+        if versioned and not by_release:
+            box_parents.add(_dir_key(base.parent))
+    return skip, box_parents
+
+
+def named_project_bases(config: Config) -> list[Path]:
+    """``--project-dir`` で名指しされたフォルダと、その作業 queue の実体。名指しが無ければ空。"""
+    named = config.only_project
+    if named is None:
+        return []
+    bases = [named.resolve()]
+    try:
+        queue = resolve_work_dir(named, project_work_settings(named, config)[0]).resolve()
+    except (OSError, RuntimeError, ValueError):
+        return bases
+    if not queue.is_relative_to(bases[0]):
+        bases.append(queue)
+    return bases
+
+
+def is_in_bases(value: str | Path, bases: list[Path]) -> bool:
+    try:
+        path = Path(value).resolve()
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return any(path.is_relative_to(base) for base in bases)
+
+
+def limit_to_project(config: Config, project_dir: Path, *, explicit_roots: bool) -> None:
+    """``--project-dir`` で名指しされたフォルダだけを対象にする。
+
+    スキャンルートは変えない（移動の記録と INDEX の場所が変わり、``--project-dir`` の無い ``undo`` で
+    戻せなくなるため）。設定の roots に入っていないフォルダだけは、それ自身をルートにする。
+    ``--root`` などで無関係な場所も明示されたときは、明示されたほうを対象にし、``--project-dir`` は
+    設定を読む場所としてだけ使う。
+    """
+    config.only_project = Path(os.path.abspath(project_dir))
+    if explicit_roots:
+        if _scan_starts(config):
+            return
+        bases = named_project_bases(config)
+        if not any(base.is_relative_to(Path(root).resolve()) for root in config.roots for base in bases):
+            config.only_project = None
+            return
+    elif any(start.is_relative_to(config.only_project.resolve()) for _root, start in _scan_starts(config)):
+        return
+    config.roots = [config.only_project.resolve()]
+
+
+def _scan_starts(config: Config) -> list[tuple[Path, Path]]:
+    """``(スキャンルート, 歩き始める場所)``。名指しされたフォルダと重ならないルートは入れない。
+
+    queue を共有フォルダへ link で出していて、その共有フォルダもルートに入っているときは、名指しされた
+    フォルダのほうから入る。実体の側から入ると、別のプロジェクトの文書と読んで archive 先を誤る。
+    """
+    roots = [Path(root).resolve() for root in config.roots]
+    bases = named_project_bases(config)
+    if not bases:
+        return [(root, root) for root in roots]
+    named = bases[0]
+    starts = [
+        (root, root if root.is_relative_to(named) else named)
+        for root in roots
+        if root.is_relative_to(named) or named.is_relative_to(root)
+    ]
+    return starts or [(root, root) for root in roots if is_in_bases(root, bases)]
+
+
+def _archive_names(config: Config) -> set[str]:
+    """走査で中へ降りない archive フォルダの名前。"""
     # 枝刈り対象 archive ディレクトリ名。グローバル＋全 type 別 archive_dir の「末尾セグメント」を
     # 集合化する。ネスト指定（例 "docs/archive"）は末尾 "archive" だけを刈り、中間の "docs"
     # ツリー全体を誤って消さない。各プロジェクトの archive/ は任意の深さに出るため basename 判定。
-    archive_names = set()
+    # 「archive」という名前は、設定がどうであっても除く（archive 先を変えたあとの古い archive も拾わない）。
+    archive_names = {"archive"}
     for ad in (config.archive_dir, *(type_def.archive_dir for type_def in config.types)):
         if ad:
             seg = ad.strip("/").split("/")
@@ -144,17 +262,98 @@ def scan_root(root: Path, config: Config) -> list[ScannedDoc]:
                     and _RELEASE_ARCHIVE_BUCKET_RE.fullmatch(seg[-1])
                 ):
                     archive_names.add(seg[-2])
+    return archive_names
+
+
+def _is_in_archive(folder: Path, project_root: Path, root: Path, config: Config) -> bool:
+    """``folder`` が ``project_root`` の archive か、その中か（``scan_root`` の枝刈りと同じ規則）。"""
+    names = _archive_names(config)
+    archive_paths, box_parents = _project_archive_dirs(project_root, config)
+    for path in (folder, *folder.parents):
+        if path in (project_root, root):
+            return False
+        if path.name in names or _dir_key(path) in archive_paths:
+            return True
+        if _dir_key(path.parent) in box_parents and _RELEASE_ARCHIVE_BUCKET_RE.fullmatch(path.name):
+            return True
+    return False
+
+
+def _is_skipped_by_scan(folder: Path, root: Path, config: Config) -> bool:
+    """``root`` から歩いたとき、``folder`` の手前で枝刈りされて届かないか（``scan_root`` と同じ規則）。"""
+    skip_names = ALWAYS_SKIP_DIRS | _archive_names(config)
+    patterns = list(config.ignore)
+    if config.use_gitignore:
+        patterns += _read_gitignore(root)
+    parts = folder.relative_to(root).parts
+    return any(
+        name in skip_names
+        or (
+            _is_ignored("/".join(parts[:depth]), name, patterns)
+            and not _is_work_queue_path(root.joinpath(*parts[:depth]), root, config, {})
+        )
+        for depth, name in enumerate(parts, 1)
+    ) or any(
+        _is_in_archive(folder, parent, root, config) for parent in folder.parents
+        if parent.is_relative_to(root) and any((parent / m).exists() for m in config.project_markers)
+    )
+
+
+def scan_root(
+    root: Path,
+    config: Config,
+    *,
+    start: Path | None = None,
+    aliases: dict[Path, Path] | None = None,
+) -> list[ScannedDoc]:
+    """1 つのスキャンルート配下を走査し ScannedDoc のリストを返す。
+
+    ``start`` を渡すと、その中だけを歩く（プロジェクトの判定は ``root`` を渡したときと同じ）。
+    ``aliases`` を省くと、``root`` の下の全プロジェクトの queue の実体を調べる。
+    """
+    root = root.resolve()
+    if not root.is_dir():
+        return []
+
+    archive_names = _archive_names(config)
     base_patterns = list(config.ignore)
     if config.use_gitignore:
         base_patterns += _read_gitignore(root)
 
     docs: list[ScannedDoc] = []
     proj_cache: dict[Path, Path] = {}
-    aliases = work_dir_aliases(root, config)
+    if aliases is None:
+        aliases = work_dir_aliases(root, config)
+    # archive の中のフォルダから歩いても、archive 済みの文書は対象にしない。
+    if start is not None and start != root and _is_in_archive(
+        start, detect_project_root(start, root, config.project_markers, proj_cache, aliases), root, config
+    ):
+        return []
+    archive_paths: set[str] = set()
+    box_parents: set[str] = set()
+
+    def _add_project(project_root: Path) -> None:
+        skip, parents = _project_archive_dirs(project_root, config)
+        archive_paths.update(skip)
+        box_parents.update(parents)
+
+    # queue の実体（link の先）は、宣言したプロジェクトより先に歩くことがある。
+    for declared in aliases.values():
+        _add_project(declared)
+    markers = set(config.project_markers)
+    # 途中から歩くときは通らない、上のフォルダのプロジェクトの archive 先も除く。
+    for parent in (start or root).parents:
+        if not parent.is_relative_to(root):
+            break
+        if any((parent / marker).exists() for marker in markers):
+            _add_project(parent)
     # followlinks=True でも、下の枝刈りで queue 以外の symlink を落とすので、降りる symlink は queue だけ。
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=True):
+    for dirpath, dirnames, filenames in os.walk(start or root, followlinks=True):
         cur = Path(dirpath)
         rel_dir = cur.relative_to(root).as_posix()
+        if not markers.isdisjoint(dirnames) or not markers.isdisjoint(filenames):
+            _add_project(cur)
+        in_box_parent = bool(box_parents) and _dir_key(cur) in box_parents
 
         # ディレクトリ枝刈り（archive・常時除外・queue 以外の symlink・ignore）。
         pruned: list[str] = []
@@ -163,6 +362,11 @@ def scan_root(root: Path, config: Config) -> list[ScannedDoc]:
                 continue
             child_rel = f"{rel_dir}/{d}".lstrip("/") if rel_dir != "." else d
             child_path = cur / d
+            if archive_paths and _dir_key(child_path) in archive_paths:
+                continue
+            # 版の箱（v0.2.x）を archive 先にしているとき、隣の古い版の箱も archive 済み。
+            if in_box_parent and _RELEASE_ARCHIVE_BUCKET_RE.fullmatch(d):
+                continue
             if os.path.islink(child_path) and not _is_followable_queue_link(
                 child_path, root, config, proj_cache, aliases
             ):
@@ -459,8 +663,8 @@ def _build_doc(
 def scan(config: Config) -> list[ScannedDoc]:
     docs: list[ScannedDoc] = []
     seen: set[str] = set()
-    for root in config.roots:
-        for d in scan_root(root, config):
+    for root, start in _scan_starts(config):
+        for d in scan_root(root, config, start=start):
             if d.record.path in seen:
                 continue
             seen.add(d.record.path)
@@ -749,6 +953,101 @@ def _is_within(path: Path, roots: list[Path]) -> bool:
     return False
 
 
+def _write_project_rows(
+    conn: sqlite3.Connection,
+    project_id: str,
+    project_root: Path,
+    docs: list[ScannedDoc],
+    *,
+    stats: SyncStats,
+    now_iso: str,
+    full: bool = False,
+) -> set[str]:
+    """1 つのプロジェクトの文書を索引へ書く。索引にあるのに ``docs`` に無かった rel_path を返す。"""
+    from . import index as db
+
+    db.upsert_project(
+        conn, project_id, project_root.as_posix(),
+        _project_remote_url(project_root), now_iso,
+    )
+    stats.projects += 1
+
+    existing = db.known_files(conn, project_id)
+    seen_rel: set[str] = set()
+
+    for doc in docs:
+        rec = doc.record
+        rel_path = _rel_for_index(rec.path, project_root)
+        seen_rel.add(rel_path)
+        stats.files_total += 1
+
+        mtime = rec.mtime
+        flags = json.dumps(rec.flags, ensure_ascii=False)
+        allowed_actions = json.dumps(rec.allowed_actions, ensure_ascii=False)
+        # 差分判定: 本文と mtime が不変でも、時間依存の classify 結果は更新する。
+        prev = existing.get(rel_path)
+        # リポジトリごと移すと、本文も mtime も同じまま場所だけが変わる。
+        prev_moved = prev is not None and prev[4] != rec.path
+        if (
+            not full and not prev_moved
+            and prev and prev[0] is not None and abs(prev[0] - mtime) < 1e-6
+        ):
+            if prev[2] != flags or prev[3] != allowed_actions:
+                conn.execute(
+                    "UPDATE files SET flags=?, allowed_actions=? WHERE project_id=? AND rel_path=?",
+                    (flags, allowed_actions, project_id, rel_path),
+                )
+            stats.files_unchanged += 1
+            continue
+
+        sha = _body_sha(doc.text)
+        if not full and not prev_moved and prev and prev[1] == sha:
+            # mtime 変わっても body 未変化（touch のみ等）→ mtime と classify 結果だけ更新
+            conn.execute(
+                "UPDATE files SET mtime=?, flags=?, allowed_actions=? WHERE project_id=? AND rel_path=?",
+                (mtime, flags, allowed_actions, project_id, rel_path),
+            )
+            stats.files_unchanged += 1
+            continue
+
+        file_id = db.upsert_file(
+            conn,
+            project_id=project_id,
+            rel_path=rel_path,
+            type_=rec.type,
+            status=rec.state,
+            review_status=rec.review_status,
+            owner=rec.owner,
+            last_reviewed=rec.last_reviewed,
+            claimed_at=None,
+            mtime=mtime,
+            body_sha=sha,
+            title=rec.title,
+            summary=rec.summary,
+            state_label=rec.state_label,
+            state_source=rec.state_source,
+            flags=flags,
+            allowed_actions=allowed_actions,
+            due=rec.due,
+            due_parse_error=rec.due_parse_error,
+            target_release=rec.target_release,
+            released_in=rec.released_in,
+            archivable=rec.archivable,
+            auto_movable=rec.auto_movable,
+            project_root=rec.project_root,
+            abs_path=rec.path,
+        )
+        db.replace_tags(conn, file_id, list(rec.tags or []))
+        db.replace_related(conn, file_id, list(rec.related or []))
+
+        if prev is None:
+            stats.files_added += 1
+        else:
+            stats.files_updated += 1
+
+    return set(existing) - seen_rel
+
+
 def sync_index(
     config: Config,
     *,
@@ -782,10 +1081,6 @@ def sync_index(
     Returns:
         SyncStats — 同期件数の集計
     """
-    import json as _json
-    import sys
-    from datetime import datetime, timezone
-
     from . import index as db
     from .engine import classify
 
@@ -844,82 +1139,11 @@ def sync_index(
                     stats.files_deleted += int(file_count)
 
             for project_id, (project_root, docs) in groups.items():
-                db.upsert_project(
-                    conn, project_id, project_root.as_posix(),
-                    _project_remote_url(project_root), now_iso,
+                stale = _write_project_rows(
+                    conn, project_id, project_root, docs, stats=stats, now_iso=now_iso, full=full
                 )
-                stats.projects += 1
-
-                existing = db.known_files(conn, project_id)
-                seen_rel: set[str] = set()
-
-                for doc in docs:
-                    rec = doc.record
-                    rel_path = _rel_for_index(rec.path, project_root)
-                    seen_rel.add(rel_path)
-                    stats.files_total += 1
-
-                    mtime = rec.mtime
-                    flags = _json.dumps(rec.flags, ensure_ascii=False)
-                    allowed_actions = _json.dumps(rec.allowed_actions, ensure_ascii=False)
-                    # 差分判定: 本文と mtime が不変でも、時間依存の classify 結果は更新する。
-                    prev = existing.get(rel_path)
-                    if not full and prev and prev[0] is not None and abs(prev[0] - mtime) < 1e-6:
-                        if prev[2] != flags or prev[3] != allowed_actions:
-                            conn.execute(
-                                "UPDATE files SET flags=?, allowed_actions=? WHERE project_id=? AND rel_path=?",
-                                (flags, allowed_actions, project_id, rel_path),
-                            )
-                        stats.files_unchanged += 1
-                        continue
-
-                    sha = _body_sha(doc.text)
-                    if not full and prev and prev[1] == sha:
-                        # mtime 変わっても body 未変化（touch のみ等）→ mtime と classify 結果だけ更新
-                        conn.execute(
-                            "UPDATE files SET mtime=?, flags=?, allowed_actions=? WHERE project_id=? AND rel_path=?",
-                            (mtime, flags, allowed_actions, project_id, rel_path),
-                        )
-                        stats.files_unchanged += 1
-                        continue
-
-                    file_id = db.upsert_file(
-                    conn,
-                    project_id=project_id,
-                    rel_path=rel_path,
-                    type_=rec.type,
-                    status=rec.state,
-                    review_status=rec.review_status,
-                    owner=rec.owner,
-                    last_reviewed=rec.last_reviewed,
-                    claimed_at=None,
-                    mtime=mtime,
-                    body_sha=sha,
-                    title=rec.title,
-                    summary=rec.summary,
-                    state_label=rec.state_label,
-                    state_source=rec.state_source,
-                    flags=flags,
-                    allowed_actions=allowed_actions,
-                    due=rec.due,
-                    due_parse_error=rec.due_parse_error,
-                    target_release=rec.target_release,
-                    released_in=rec.released_in,
-                    archivable=rec.archivable,
-                    auto_movable=rec.auto_movable,
-                    project_root=rec.project_root,
-                    abs_path=rec.path,
-                )
-                    db.replace_tags(conn, file_id, list(rec.tags or []))
-                    db.replace_related(conn, file_id, list(rec.related or []))
-
-                    if prev is None:
-                        stats.files_added += 1
-                    else:
-                        stats.files_updated += 1
-
                 # DB にあるが今回見つからなかったファイル = 削除済み
-                for stale_rel in set(existing.keys()) - seen_rel:
+                for stale_rel in stale:
                     db.delete_file(conn, project_id, stale_rel)
                     stats.files_deleted += 1
 
@@ -962,3 +1186,118 @@ def sync_index(
         print(t("scan.stale_rows_removed", detail=detail), file=sys.stderr)
 
     return stats
+
+
+def refresh_index(config: Config, project_roots: Iterable[Path]) -> None:
+    """``new`` / ``sweep`` / ``undo`` で書いたプロジェクトの分だけ、索引を今の文書に合わせる。
+
+    索引を使っていない（まだ作っていない）ときは何もしない。索引の更新に失敗しても、文書を作る・移す
+    ことは済んでいるので、警告だけを出す。
+    """
+    from . import index as db
+
+    if not db.db_path().is_file():
+        return
+    try:
+        _refresh_index(config, list(dict.fromkeys(Path(root).resolve() for root in project_roots)))
+    except (OSError, RuntimeError, ValueError, sqlite3.Error) as exc:
+        print(t("scan.refresh_failed", error=exc), file=sys.stderr)
+
+
+def _queue_owner(folder: Path, roots: list[Path], config: Config) -> Path:
+    """``folder`` の作業 queue の文書を、index-sync がどのフォルダの物として索引に入れるか。
+
+    queue を共有フォルダへ link で出していて、その共有フォルダのほうが先のスキャンルートなら、
+    共有フォルダの側のプロジェクトとして入る（``sync_index`` は先に見つけたほうを採る）。
+    """
+    try:
+        queue = resolve_work_dir(folder, project_work_settings(folder, config)[0]).resolve()
+    except (OSError, RuntimeError, ValueError):
+        return folder
+    if queue.is_relative_to(folder):
+        return folder
+    for root in roots:
+        if folder.is_relative_to(root):
+            return folder
+        if queue.is_relative_to(root):
+            return detect_project_root(queue, root, config.project_markers, {}).resolve()
+    return folder
+
+
+def _refresh_index(config: Config, folders: list[Path]) -> None:
+    from . import index as db
+    from .engine import classify
+
+    roots = _expand_search_paths(config)
+    # 持ち主の分を先に入れる。後の ``folder`` の分では、持ち主のある文書を除く。
+    folders = list(dict.fromkeys(
+        path for folder in folders for path in (_queue_owner(folder, roots, config), folder)
+    ))
+    with db.connect() as conn:
+        for folder in folders:
+            existing = {
+                row["project_id"]: row["root_path"] or ""
+                for row in conn.execute("SELECT project_id, root_path FROM projects")
+            }
+            covering = [root for root in roots if folder.is_relative_to(root)]
+            root = max(covering, key=lambda path: len(path.parts)) if covering else folder
+            project_root = detect_project_root(folder, root, config.project_markers, {}).resolve()
+            key = _project_root_key(project_root)
+            # 設定のルートの外でも、``index-sync --root`` で索引に入れたプロジェクトは更新する。
+            indexed = any(raw and _project_root_key(Path(raw)) == key for raw in existing.values())
+            if not covering and not indexed:
+                continue
+            # index-sync が降りないフォルダ（node_modules や archive の中など）のプロジェクトを足すと、
+            # 索引にだけ残り、次の index-sync でも消えない。
+            if not indexed and _is_skipped_by_scan(project_root, root, config):
+                continue
+            rows = conn.execute(
+                "SELECT f.project_id, f.abs_path, p.root_path FROM files f JOIN projects p USING (project_id)"
+            ).fetchall()
+            # このルートをまだ索引に入れていないとき、1 つのプロジェクトだけを足すと、一覧は
+            # 「索引にあるルート」と見て、ほかのプロジェクトを出さなくなる。
+            if not any(row["root_path"] and _is_within(Path(row["root_path"]), [root]) for row in rows):
+                continue
+            # queue の実体を調べるのはこのプロジェクトの中だけ（root 全体を歩くと、new が遅くなる）。
+            # 外のプロジェクトの queue の実体が中にあるときは、索引に入っている持ち主を信じる。
+            docs = [
+                doc for doc in scan_root(
+                    root, config, start=project_root, aliases=work_dir_aliases(project_root, config)
+                )
+                if _project_root_key(Path(doc.record.project_root)) == key
+            ]
+            project_id = _indexed_project_id(project_root, key, existing)
+            owned = {row["abs_path"] for row in rows if row["project_id"] != project_id}
+            docs = [doc for doc in docs if doc.record.path not in owned]
+            if not docs and project_id not in existing:
+                continue
+            for doc in docs:
+                classify(doc, config)
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                known = db.known_files(conn, project_id)
+                stale = _write_project_rows(
+                    conn, project_id, project_root, docs, stats=SyncStats(),
+                    now_iso=datetime.now(timezone.utc).isoformat(),
+                )
+                for rel_path in stale:
+                    # 見つからなかっただけの文書は残す（消すのは index-sync に任せる）。
+                    abs_path = known[rel_path][4]
+                    if abs_path and not Path(abs_path).exists():
+                        db.delete_file(conn, project_id, rel_path)
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+
+
+def _indexed_project_id(project_root: Path, key: str, existing: dict[str, str]) -> str:
+    """索引にある ID。無ければ、``index-sync`` と同じ付け方で、ほかの場所と重ならない ID を作る。"""
+    name = project_root.name
+    same_root = [pid for pid, raw in sorted(existing.items()) if raw and _project_root_key(Path(raw)) == key]
+    if same_root:
+        # 大文字小文字だけを変えたフォルダなど、古い ID の行も残っているときは、今の名前のほうを使う。
+        return name if name in same_root else same_root[0]
+    if name not in existing or not Path(existing[name]).exists():
+        return name  # 新しいプロジェクトか、フォルダごと移したプロジェクト
+    return _disambiguated_project_id(name, key, set(existing), set())

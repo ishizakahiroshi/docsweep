@@ -39,6 +39,8 @@
     let cur = card.parentNode;
     while (cur && cur !== document.body) {
       if (cur.dataset && cur.dataset.column) return cur.dataset.column;
+      // 期日未設定などの折りたたみは、列ではなく data-section で名前を持つ。
+      if (cur.dataset && cur.dataset.section) return cur.dataset.section;
       cur = cur.parentNode;
     }
     return null;
@@ -136,21 +138,40 @@
     const path = card.dataset.path;
     const mtime = card.dataset.mtime;
 
+    // 失敗したら理由を出す（黙って元の列に戻ると、効かなかったことが分からない）。
+    const report = (res, key) => {
+      if (res.ok) return true;
+      const detail = (res.json && res.json.detail) || DS_T("http_status", res.status);
+      window.alert(DS_T(key, detail));
+      return false;
+    };
+
     if (kind === "today") {
-      await postForm("/api/cards/due", { path, new_due: "today", expected_mtime: mtime });
+      report(
+        await postForm("/api/cards/due", { path, new_due: "today", expected_mtime: mtime }),
+        "due_change_failed"
+      );
     } else if (kind === "start") {
       // 2026-06-23 改修: active/対応中 を in-progress/実行中 に統合したため種別分岐は不要。
       const r1 = await postForm("/api/cards/status", {
         path, new_state: "in-progress",
         expected_mtime: mtime,
       });
-      // 状態書き換えで mtime が変わるので、新 mtime を以って due も更新する。
-      const newMtime = r1.json && r1.json.new_mtime ? r1.json.new_mtime : mtime;
-      await postForm("/api/cards/due", { path, new_due: "today", expected_mtime: newMtime });
+      if (report(r1, "status_change_failed")) {
+        // 状態書き換えで mtime が変わるので、新 mtime を以って due も更新する。
+        const newMtime = r1.json && r1.json.new_mtime ? r1.json.new_mtime : mtime;
+        report(
+          await postForm("/api/cards/due", { path, new_due: "today", expected_mtime: newMtime }),
+          "due_change_failed"
+        );
+      }
     } else if (kind === "future") {
       const v = window.prompt(DS_T("dnd_future_prompt"), "+1w");
       if (!v) return;
-      await postForm("/api/cards/due", { path, new_due: v, expected_mtime: mtime });
+      report(
+        await postForm("/api/cards/due", { path, new_due: v, expected_mtime: mtime }),
+        "due_change_failed"
+      );
     }
 
     if (typeof window.__docsweepReloadBoard === "function") {

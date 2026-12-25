@@ -16,7 +16,7 @@ from .config import TypeDef
 from .doc_vocab import variants
 from .i18n import current_lang, t
 from .okf import is_okf_lifecycle_status
-from .services.frontmatter import read_frontmatter_text
+from .services.frontmatter import _FRONTMATTER_RE, read_frontmatter_text
 from .states import StateModel
 
 _H1_RE = re.compile(r"^#\s+(.*)$", re.MULTILINE)
@@ -27,6 +27,9 @@ _FENCE_TOKEN_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
 # md の frontmatter を持てない生成物（design-html / review-sheet / mockup 等）用。
 _HTML_META_RE = re.compile(r"<!--\s*docsweep-meta\s*\n(.*?)\n\s*-->", re.DOTALL)
 
+
+# 状態の見出しを探す範囲（本文の先頭からの文字数）。
+_HEAD_LIMIT = 8000
 
 _INLINE_CODE_RE = re.compile(r"`+[^`\n]*?`+")
 
@@ -70,6 +73,23 @@ def mask_code_fences(text: str) -> str:
     return "\n".join(lines)
 
 
+def find_h1(text: str, limit: int | None = None) -> re.Match[str] | None:
+    """最初の H1 の行を探す。マッチの位置（start/end）は ``text`` にそのまま使える。
+
+    frontmatter の中の ``# コメント`` と、コードブロックの中の ``# ...`` は見出しに数えない。
+    ``---`` で囲まれていても中身が YAML の項目でないもの（水平線にはさまれた見出し）は本文とみなす。
+    BOM は呼び出し側で外しておく。``limit`` は探す範囲（本文の先頭からの文字数）。
+    """
+    start = 0
+    match = _FRONTMATTER_RE.match(text)
+    if match and any(mark in match.group(1) for mark in "#`~") and read_frontmatter_text(text)[0]:
+        start = match.end()
+    masked = re.sub(r"[^\n]", " ", text[:start]) + mask_code_fences(
+        text[start:] if limit is None else text[start:start + limit]
+    )
+    return _H1_RE.search(masked)
+
+
 @dataclass
 class Detection:
     state_key: str | None
@@ -104,10 +124,6 @@ class Detection:
     target_release: str | None = None
     released_in: str | None = None
     state_field: str | None = None  # docsweep_state | legacy status | h1 | filename | None
-
-
-def _read_head(text: str, limit: int = 8000) -> str:
-    return text[:limit]
 
 
 def _parse_frontmatter_dict(text: str) -> dict | None:
@@ -292,8 +308,7 @@ def _extract_due(text: str) -> tuple[str | None, bool]:
 
 def _detect_h1(text: str, sm: StateModel) -> tuple[str | None, str | None, str | None]:
     """H1 から (state_key, label_token, title) を返す。"""
-    # コードブロック内の '# ...' を H1 と誤認しないようマスクしてから探す。
-    m = _H1_RE.search(mask_code_fences(text))
+    m = find_h1(text, _HEAD_LIMIT)
     if not m:
         return None, None, None
     h1 = m.group(1).strip()
@@ -334,7 +349,7 @@ def detect_status(
     # Parse the complete frontmatter first.  Only H1/meta scanning is bounded;
     # a long tags/description field must not hide a policy or state at the end
     # of the closing fence.
-    h1_key, h1_token, title = _detect_h1(_read_head(text), sm)
+    h1_key, h1_token, title = _detect_h1(text, sm)
     fn = _detect_filename(filename, sm, _type.name if _type else None)
     due, due_parse_error = _extract_due(text)
 
@@ -435,7 +450,7 @@ def detect_h1_state(text: str, sm: StateModel) -> str | None:
     """
     if text.startswith("\ufeff"):
         text = text[1:]
-    key, _token, _title = _detect_h1(_read_head(text), sm)
+    key, _token, _title = _detect_h1(text, sm)
     return key
 
 

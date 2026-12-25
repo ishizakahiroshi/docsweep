@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "463177b9dee11e125c601489ecfb8149a6f79aa1",
+    "commit": "4008785b4307388bd12713acb16465f1a026f0b5",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 434,
-    "analyzed": 288,
+    "discovered": 447,
+    "analyzed": 301,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 137,
@@ -4451,6 +4451,10 @@
         {
           "code": "dynamic_endpoint",
           "detail": "the address of this request is a run-time value: url"
+        },
+        {
+          "code": "dynamic_endpoint",
+          "detail": "the address of this request is a run-time value: action === \"open\" ? \"/api/open\" : \"/api/reveal\""
         }
       ]
     },
@@ -4728,7 +4732,7 @@
       "unresolved": [
         {
           "code": "unescaped_text",
-          "detail": "a bare '>' or '&' sits in text at line 29; HTML allows that and this grammar does not, so those spans were read as text rather than as markup"
+          "detail": "a bare '>' or '&' sits in text at line 31; HTML allows that and this grammar does not, so those spans were read as text rather than as markup"
         }
       ]
     },
@@ -6292,6 +6296,35 @@
       "unresolved": []
     },
     {
+      "path": "tests/test_archive_move_failure.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "移送が途中で失敗しても、文書が二重にならず、記録の無い変更が残らないことの固定。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
       "path": "tests/test_archive_ref_forms.py",
       "adapter": "python",
       "status": "analyzed",
@@ -6328,6 +6361,35 @@
         "summary": {
           "state": "value",
           "value": "``archive_refs.scope: repo`` — repo 全体の参照の書き換え・移す前に止める仕組み・移した後の検証。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_archive_repo_scope_safety.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "``archive_refs.scope: repo`` で、git に確かめられないときと symlink のあるときの固定。"
         },
         "authentication": {
           "state": "not_configured"
@@ -6765,6 +6827,64 @@
       "unresolved": []
     },
     {
+      "path": "tests/test_board_actions_feedback.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "看板のキー操作・絞り込み・失敗の表示の固定。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_board_editor_keeps_text.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "看板の編集欄が、保存した項目・書きかけの本文・改行を黙って失わないことの固定。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
       "path": "tests/test_brief.py",
       "adapter": "python",
       "status": "analyzed",
@@ -7171,6 +7291,35 @@
       "unresolved": []
     },
     {
+      "path": "tests/test_config_files_keep_comments.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "設定ファイルの 1 項目を書く操作が、利用者のコメントとほかの行を残すことの固定。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
       "path": "tests/test_cross.py",
       "adapter": "python",
       "status": "analyzed",
@@ -7503,6 +7652,35 @@
         "summary": {
           "state": "value",
           "value": "`fix-conflict --prefer h1` が実際に H1 の値を書き戻すことの回帰テスト。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_frontmatter_comment_is_not_h1.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "frontmatter の中の ``# コメント`` を見出しと読まないことの固定。"
         },
         "authentication": {
           "state": "not_configured"
@@ -7963,6 +8141,69 @@
       "unresolved": []
     },
     {
+      "path": "tests/test_index_refresh_after_write.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "索引を使っているとき、new と sweep のあとに、そのプロジェクトの分だけ索引が追い付くこと。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "value",
+          "value": [
+            "files",
+            "projects"
+          ]
+        },
+        "writes": {
+          "state": "value",
+          "value": [
+            "projects"
+          ]
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_index_staleness.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "索引（index-sync）を作ったあとに文書が動いても、一覧が古いままにならないことの固定。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
       "path": "tests/test_index_stats.py",
       "adapter": "python",
       "status": "analyzed",
@@ -8257,6 +8498,35 @@
       "unresolved": []
     },
     {
+      "path": "tests/test_migrate_html_untouched.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "migrate-frontmatter が HTML の文書へ YAML を差し込まないことの固定。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
       "path": "tests/test_model_source_required.py",
       "adapter": "python",
       "status": "analyzed",
@@ -8409,6 +8679,35 @@
         "summary": {
           "state": "value",
           "value": "``docsweep new`` が plan を作った直後に、C1 を始める前に打つ ``provenance start`` の 1 行を出す。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_new_topic_filename.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "topic に、ファイル名に使えない文字があっても、中身のある .md が 1 つできることの固定。"
         },
         "authentication": {
           "state": "not_configured"
@@ -8622,6 +8921,37 @@
         "reads": {
           "state": "none_observed",
           "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_project_dir_scope.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "``--project-dir`` を付けたコマンドは、そのプロジェクトの文書だけを対象にする。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "value",
+          "value": [
+            "files"
+          ]
         },
         "writes": {
           "state": "none_observed",
@@ -8989,6 +9319,35 @@
         "summary": {
           "state": "value",
           "value": "``--root`` に作業 queue 自身を渡したとき、archive へ移す本実行を止める。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_scan_project_archive_dir.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "archive 済みの文書を、プロジェクトごとの archive 先の違いによらず走査に入れないことの固定。"
         },
         "authentication": {
           "state": "not_configured"
@@ -9620,6 +9979,35 @@
       "unresolved": []
     },
     {
+      "path": "tests/test_undo_skips_deleted.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "archive した文書が手で消されていても、undo がその手前で止まり続けないこと。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
       "path": "tests/test_ux_final.py",
       "adapter": "python",
       "status": "analyzed",
@@ -9889,7 +10277,9 @@
         "docsweep/scan.py",
         "tests/test_audit_c5_index_correctness.py",
         "tests/test_db_index.py",
-        "tests/test_index_prune.py"
+        "tests/test_index_prune.py",
+        "tests/test_index_refresh_after_write.py",
+        "tests/test_project_dir_scope.py"
       ],
       "written_by": [
         "docsweep/index.py",
@@ -9920,12 +10310,14 @@
         "docsweep/scan.py",
         "tests/test_audit_c5_index_correctness.py",
         "tests/test_db_index.py",
-        "tests/test_index_prune.py"
+        "tests/test_index_prune.py",
+        "tests/test_index_refresh_after_write.py"
       ],
       "written_by": [
         "docsweep/index.py",
         "docsweep/scan.py",
-        "tests/test_audit_c3_windows_cli_export.py"
+        "tests/test_audit_c3_windows_cli_export.py",
+        "tests/test_index_refresh_after_write.py"
       ],
       "in_schema_snapshot": false,
       "unresolved_in": []
