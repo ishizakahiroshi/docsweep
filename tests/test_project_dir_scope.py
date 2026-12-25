@@ -186,6 +186,37 @@ def test_undo_of_a_folder_restores_the_reference_outside_it(two) -> None:
     assert readme.read_text(encoding="utf-8") == before
 
 
+@pytest.mark.parametrize("scope", ["queue", "repo"])
+@pytest.mark.parametrize("order", [("one", "two"), ("two", "one"), ("one", None), ("two", None)])
+def test_undo_folder_by_folder_ends_where_it_started(two, scope: str, order: tuple) -> None:
+    """一緒に移した文書をフォルダごとに分けて戻しても、最後には全部の参照が元どおりになる。"""
+    a, _b, common = two
+    (a / "docs/local/plan_a-done.md").unlink()
+    texts = {}
+    for folder, other in (("one", "two"), ("two", "one")):
+        doc = _doc(a / f"docs/local/{folder}/plan_{folder}.md", "done", "完了")
+        doc.write_text(
+            doc.read_text(encoding="utf-8") + f"[x](../{other}/plan_{other}.md)\n",
+            encoding="utf-8", newline="\n",
+        )
+        texts[doc] = doc.read_text(encoding="utf-8")
+    readme = _doc(a / "docs/local/plan_a-index.md", "planned", "計画")
+    readme.write_text(
+        readme.read_text(encoding="utf-8") + "[1](one/plan_one.md) [2](two/plan_two.md)\n",
+        encoding="utf-8", newline="\n",
+    )
+    texts[readme] = readme.read_text(encoding="utf-8")
+    git = ["git", "-C", str(a), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "x"]):
+        subprocess.run([*git, *args], check=True, capture_output=True)
+    assert main(["sweep", *common, "--project-dir", str(a), "--ref-scope", scope]) == 0
+    assert readme.read_text(encoding="utf-8") != texts[readme]
+    for folder in order:
+        named = ["--project-dir", str(a / "docs/local" / folder)] if folder else []
+        assert main(["undo", *common, *named]) == 0
+    assert {path: path.read_text(encoding="utf-8") for path in texts} == texts
+
+
 def test_missing_project_dir_stops_instead_of_reporting_nothing(two, capsys) -> None:
     a, b, common = two
     assert main(["sweep", *common, "--project-dir", str(a.parent / "typo")]) == 2

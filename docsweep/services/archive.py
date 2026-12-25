@@ -552,7 +552,10 @@ def _ref_key(entry: dict) -> tuple[str, str, str, str, str]:
 def _restore_ref_rewrites(
     root: Path, entries: list[dict], bid: str, result: UndoResult
 ) -> None:
-    """バッチの参照書き換えを新しい順に戻す（ファイルを元の場所へ戻す前に行う）。"""
+    """バッチの参照書き換えを新しい順に戻す（ファイルを元の場所へ戻す前に行う）。
+
+    記録の場所は archive の中なので、前の undo で先に戻した文書は、元の場所のほうを書き戻す。
+    """
     restored = {
         _ref_key(e) for e in entries
         if e.get("op") == "ref_restore" and e.get("batch_id") == bid
@@ -561,11 +564,17 @@ def _restore_ref_rewrites(
         e for e in entries
         if e.get("op") == "ref_rewrite" and e.get("batch_id") == bid
     ]
+    restored_items = _RestoredItems(entries)
+    back = {
+        _path_key(str(e["dst"])): str(e["src"]) for e in entries
+        if e.get("op") in _UNDOABLE_MOVE_OPS and e.get("batch_id") == bid and e in restored_items
+    }
     for entry in reversed(rewrites):
         if _ref_key(entry) in restored:
             continue
+        here = back.get(_path_key(str(entry.get("src") or "")))
         try:
-            undone = move_refs.revert_ref_rewrite(entry)
+            undone = move_refs.revert_ref_rewrite({**entry, "src": here} if here else entry)
         except (OSError, UnicodeError, ValueError, ConflictError) as exc:
             result.failed.append({
                 "path": str(entry.get("src") or ""),
@@ -573,9 +582,10 @@ def _restore_ref_rewrites(
                 "error": str(exc),
             })
             continue
+        path, undone.path = undone.path, str(entry["src"])  # 記録は ref_rewrite の行と突き合わせる
         move_refs.log_ref_restore(root, str(entry.get("project") or ""), undone, batch_id=bid)
         result.refs_restored.append({
-            "path": undone.path,
+            "path": path,
             "field": undone.field,
             "from": undone.after,
             "to": undone.before,
@@ -697,21 +707,24 @@ def _pending_items(entries: list[dict], bid: str) -> list[dict]:
 def _entries_in(entries: list[dict], bases: list[Path]) -> list[dict]:
     """``bases`` の中の文書の行と、その移動に合わせて外の文書（README など）を直した行。
 
-    外の文書の参照は、同じ操作で同じプロジェクトから動かした文書が全部 ``bases`` の中のときだけ
-    一緒に戻す（一部だけ戻すと、まだ archive にある文書への参照まで元へ戻る）。
+    外の文書の参照は、同じ操作で同じプロジェクトから動かした文書のうち、まだ戻していない物が全部
+    ``bases`` の中のときだけ一緒に戻す（一部だけ戻すと、まだ archive にある文書への参照まで元へ戻る）。
     """
     kept: list[tuple[dict, bool]] = [
         (e, any(e.get(key) and is_in_bases(str(e[key]), bases) for key in ("src", "dst")))
         for e in entries if isinstance(e, dict)
     ]
-
-    def moved(inside: bool) -> set[tuple[str, str]]:
-        return {
-            (str(e.get("batch_id")), str(e.get("project"))) for e, is_inside in kept
-            if is_inside == inside and e.get("op") in _UNDOABLE_MOVE_OPS and e.get("batch_id")
-        }
-
-    whole = moved(True) - moved(False)
+    restored_items = _RestoredItems([e for e, _is_inside in kept])
+    named: set[tuple[str, str]] = set()
+    left_outside: set[tuple[str, str]] = set()
+    for e, is_inside in kept:
+        if e.get("op") in _UNDOABLE_MOVE_OPS and e.get("batch_id"):
+            key = (str(e.get("batch_id")), str(e.get("project")))
+            if is_inside:
+                named.add(key)
+            elif e not in restored_items:
+                left_outside.add(key)
+    whole = named - left_outside
     return [
         e for e, is_inside in kept
         if is_inside or (str(e.get("batch_id")), str(e.get("project"))) in whole
