@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "e2cd42958766727cd18b4df1db9bcd06d1ab6ad3",
+    "commit": "3e59ff96b03db1e6d628046c204adff6e0859cd3",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -8150,12 +8150,15 @@
         "reads": {
           "state": "value",
           "value": [
-            "files"
+            "files",
+            "projects"
           ]
         },
         "writes": {
-          "state": "none_observed",
-          "value": []
+          "state": "value",
+          "value": [
+            "projects"
+          ]
         },
         "screen_to_api": {
           "state": "out_of_scope"
@@ -10299,12 +10302,14 @@
         "docsweep/scan.py",
         "tests/test_audit_c5_index_correctness.py",
         "tests/test_db_index.py",
-        "tests/test_index_prune.py"
+        "tests/test_index_prune.py",
+        "tests/test_index_refresh_after_write.py"
       ],
       "written_by": [
         "docsweep/index.py",
         "docsweep/scan.py",
-        "tests/test_audit_c3_windows_cli_export.py"
+        "tests/test_audit_c3_windows_cli_export.py",
+        "tests/test_index_refresh_after_write.py"
       ],
       "in_schema_snapshot": false,
       "unresolved_in": []

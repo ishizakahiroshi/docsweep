@@ -232,22 +232,8 @@ def _scan_starts(config: Config) -> list[tuple[Path, Path]]:
     return starts or [(root, root) for root in roots if is_in_bases(root, bases)]
 
 
-def scan_root(
-    root: Path,
-    config: Config,
-    *,
-    start: Path | None = None,
-    aliases: dict[Path, Path] | None = None,
-) -> list[ScannedDoc]:
-    """1 つのスキャンルート配下を走査し ScannedDoc のリストを返す。
-
-    ``start`` を渡すと、その中だけを歩く（プロジェクトの判定は ``root`` を渡したときと同じ）。
-    ``aliases`` を省くと、``root`` の下の全プロジェクトの queue の実体を調べる。
-    """
-    root = root.resolve()
-    if not root.is_dir():
-        return []
-
+def _archive_names(config: Config) -> set[str]:
+    """走査で中へ降りない archive フォルダの名前。"""
     # 枝刈り対象 archive ディレクトリ名。グローバル＋全 type 別 archive_dir の「末尾セグメント」を
     # 集合化する。ネスト指定（例 "docs/archive"）は末尾 "archive" だけを刈り、中間の "docs"
     # ツリー全体を誤って消さない。各プロジェクトの archive/ は任意の深さに出るため basename 判定。
@@ -267,6 +253,43 @@ def scan_root(
                     and _RELEASE_ARCHIVE_BUCKET_RE.fullmatch(seg[-1])
                 ):
                     archive_names.add(seg[-2])
+    return archive_names
+
+
+def _is_skipped_by_scan(folder: Path, root: Path, config: Config) -> bool:
+    """``root`` から歩いたとき、``folder`` の手前で枝刈りされて届かないか（``scan_root`` と同じ規則）。"""
+    skip_names = ALWAYS_SKIP_DIRS | _archive_names(config)
+    patterns = list(config.ignore)
+    if config.use_gitignore:
+        patterns += _read_gitignore(root)
+    parts = folder.relative_to(root).parts
+    return any(
+        name in skip_names
+        or (
+            _is_ignored("/".join(parts[:depth]), name, patterns)
+            and not _is_work_queue_path(root.joinpath(*parts[:depth]), root, config, {})
+        )
+        for depth, name in enumerate(parts, 1)
+    )
+
+
+def scan_root(
+    root: Path,
+    config: Config,
+    *,
+    start: Path | None = None,
+    aliases: dict[Path, Path] | None = None,
+) -> list[ScannedDoc]:
+    """1 つのスキャンルート配下を走査し ScannedDoc のリストを返す。
+
+    ``start`` を渡すと、その中だけを歩く（プロジェクトの判定は ``root`` を渡したときと同じ）。
+    ``aliases`` を省くと、``root`` の下の全プロジェクトの queue の実体を調べる。
+    """
+    root = root.resolve()
+    if not root.is_dir():
+        return []
+
+    archive_names = _archive_names(config)
     base_patterns = list(config.ignore)
     if config.use_gitignore:
         base_patterns += _read_gitignore(root)
@@ -1129,7 +1152,7 @@ def sync_index(
 
 
 def refresh_index(config: Config, project_roots: Iterable[Path]) -> None:
-    """``new`` / ``sweep`` で書いたプロジェクトの分だけ、索引を今の文書に合わせる。
+    """``new`` / ``sweep`` / ``undo`` で書いたプロジェクトの分だけ、索引を今の文書に合わせる。
 
     索引を使っていない（まだ作っていない）ときは何もしない。索引の更新に失敗しても、文書を作る・移す
     ことは済んでいるので、警告だけを出す。
@@ -1139,9 +1162,29 @@ def refresh_index(config: Config, project_roots: Iterable[Path]) -> None:
     if not db.db_path().is_file():
         return
     try:
-        _refresh_index(config, [Path(root).resolve() for root in project_roots])
+        _refresh_index(config, list(dict.fromkeys(Path(root).resolve() for root in project_roots)))
     except (OSError, RuntimeError, ValueError, sqlite3.Error) as exc:
         print(t("scan.refresh_failed", error=exc), file=sys.stderr)
+
+
+def _queue_owner(folder: Path, roots: list[Path], config: Config) -> Path:
+    """``folder`` の作業 queue の文書を、index-sync がどのフォルダの物として索引に入れるか。
+
+    queue を共有フォルダへ link で出していて、その共有フォルダのほうが先のスキャンルートなら、
+    共有フォルダの側のプロジェクトとして入る（``sync_index`` は先に見つけたほうを採る）。
+    """
+    try:
+        queue = resolve_work_dir(folder, project_work_settings(folder, config)[0]).resolve()
+    except (OSError, RuntimeError, ValueError):
+        return folder
+    if queue.is_relative_to(folder):
+        return folder
+    for root in roots:
+        if folder.is_relative_to(root):
+            return folder
+        if queue.is_relative_to(root):
+            return detect_project_root(queue, root, config.project_markers, {}).resolve()
+    return folder
 
 
 def _refresh_index(config: Config, folders: list[Path]) -> None:
@@ -1149,6 +1192,10 @@ def _refresh_index(config: Config, folders: list[Path]) -> None:
     from .engine import classify
 
     roots = _expand_search_paths(config)
+    # 持ち主の分を先に入れる。後の ``folder`` の分では、持ち主のある文書を除く。
+    folders = list(dict.fromkeys(
+        path for folder in folders for path in (_queue_owner(folder, roots, config), folder)
+    ))
     with db.connect() as conn:
         for folder in folders:
             existing = {
@@ -1160,9 +1207,12 @@ def _refresh_index(config: Config, folders: list[Path]) -> None:
             project_root = detect_project_root(folder, root, config.project_markers, {}).resolve()
             key = _project_root_key(project_root)
             # 設定のルートの外でも、``index-sync --root`` で索引に入れたプロジェクトは更新する。
-            if not covering and not any(
-                raw and _project_root_key(Path(raw)) == key for raw in existing.values()
-            ):
+            indexed = any(raw and _project_root_key(Path(raw)) == key for raw in existing.values())
+            if not covering and not indexed:
+                continue
+            # index-sync が降りないフォルダ（node_modules や archive の中など）のプロジェクトを足すと、
+            # 索引にだけ残り、次の index-sync でも消えない。
+            if not indexed and _is_skipped_by_scan(project_root, root, config):
                 continue
             rows = conn.execute(
                 "SELECT f.project_id, f.abs_path, p.root_path FROM files f JOIN projects p USING (project_id)"
@@ -1206,10 +1256,11 @@ def _refresh_index(config: Config, folders: list[Path]) -> None:
 
 def _indexed_project_id(project_root: Path, key: str, existing: dict[str, str]) -> str:
     """索引にある ID。無ければ、``index-sync`` と同じ付け方で、ほかの場所と重ならない ID を作る。"""
-    for project_id, raw_root in sorted(existing.items()):
-        if raw_root and _project_root_key(Path(raw_root)) == key:
-            return project_id
     name = project_root.name
+    same_root = [pid for pid, raw in sorted(existing.items()) if raw and _project_root_key(Path(raw)) == key]
+    if same_root:
+        # 大文字小文字だけを変えたフォルダなど、古い ID の行も残っているときは、今の名前のほうを使う。
+        return name if name in same_root else same_root[0]
     if name not in existing or not Path(existing[name]).exists():
         return name  # 新しいプロジェクトか、フォルダごと移したプロジェクト
     return _disambiguated_project_id(name, key, set(existing), set())

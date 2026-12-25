@@ -219,7 +219,7 @@ python -m docsweep graph --json
 # archive と現役の類似ペアを抽出（embedding opt-in / 既定は Jaccard）
 python -m docsweep resurrect --threshold 0.5
 
-# SQLite 索引 ~/.docsweep/index.db（作ったあとは、new と sweep がそのプロジェクトの分を自動で更新する）
+# SQLite 索引 ~/.docsweep/index.db（作ったあとは、new・sweep・undo がそのプロジェクトの分を自動で更新する）
 python -m docsweep index-sync               # 差分のみ取り込み（高速）
 python -m docsweep index-rebuild            # 全件再構築
 python -m docsweep index-watch              # ファイル監視で自動同期（watchdog 必要）

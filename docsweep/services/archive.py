@@ -59,6 +59,7 @@ from ..scan import (
     detect_project_root,
     is_in_bases,
     named_project_bases,
+    refresh_index,
     work_dir_aliases,
 )
 from .status import (
@@ -745,7 +746,13 @@ def undo_last_batch(*, config: Config) -> UndoResult:
         )
     result.batch_id = bid
     for root, entries, rejected in logs:
+        before = len(result.restored)
         _undo_batch_in_root(root, entries, rejected, bid, config, result)
+        # sweep が索引から外した行を戻す。プロジェクトを調べるのは、索引を使っているときだけ。
+        refresh_index(config, (
+            project for entry in result.restored[before:]
+            if (project := _restored_project_dir(Path(entry.src), root, config)) is not None
+        ))
     return result
 
 
