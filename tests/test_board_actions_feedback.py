@@ -60,6 +60,11 @@ def test_dates_are_taken_from_the_local_clock() -> None:
     assert "toISOString().slice" not in _js("keymap.js")
 
 
+def test_escape_in_the_search_box_recounts_the_visible_cards() -> None:
+    clear = _js("keymap.js").split('e.target.id === "card-search") {\n      if (e.key === "Escape")', 1)[1]
+    assert "updateBulkBar();" in clear.split("return;", 1)[0]
+
+
 def test_failed_drop_is_reported() -> None:
     drop = _js("dnd.js").split('document.addEventListener("drop"')[1]
     assert len(re.findall(r"report\(\s*await postForm\(", drop)) == 3

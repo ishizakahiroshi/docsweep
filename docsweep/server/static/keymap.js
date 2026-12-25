@@ -1426,6 +1426,7 @@
       if (e.key === "Escape") {
         e.preventDefault();
         setSearchQuery("");
+        updateBulkBar();
         e.target.blur();
       }
       return;
