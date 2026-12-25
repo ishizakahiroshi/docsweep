@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "73bf9dea21f4fdb8553dbcb29c88a190ccd6ec66",
+    "commit": "5ab711fb1c496abc1ee155edb0a8c164896605b2",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,11 +138,11 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 446,
+    "discovered": 447,
     "analyzed": 301,
     "unresolved": 6,
     "unknown": 3,
-    "unclaimed": 136,
+    "unclaimed": 137,
     "skipped_by_config": 0
   },
   "files": [
@@ -5730,6 +5730,14 @@
       "fields": {},
       "unresolved": [],
       "reason": "no adapter claims '.md'"
+    },
+    {
+      "path": "portfolio-setup.json",
+      "adapter": null,
+      "status": "unclaimed",
+      "fields": {},
+      "unresolved": [],
+      "reason": "no adapter claims '.json'"
     },
     {
       "path": "portfolio.md",
