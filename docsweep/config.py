@@ -318,13 +318,13 @@ def _load_yaml(path: Path) -> dict:
 
         hint = doc_hint("config.yaml_parse") or ""
         message = t("config.yaml_unreadable", path=path, error=exc)
-        raise ValueError("\n".join(x for x in (message, hint) if x)) from exc
+        raise ConfigError("\n".join(x for x in (message, hint) if x)) from exc
     if not isinstance(data, dict):
         from .doc_links import doc_hint
 
         hint = doc_hint("config.yaml_parse") or ""
         message = t("config.yaml_not_mapping", path=path)
-        raise ValueError("\n".join(x for x in (message, hint) if x))
+        raise ConfigError("\n".join(x for x in (message, hint) if x))
     return data
 
 
@@ -420,12 +420,12 @@ def resolve_work_dir(project_dir: Path, work_dir: str | None = None) -> Path:
     # than the project. Treat all Windows drive/UNC forms as invalid here.
     windows_candidate = PureWindowsPath(raw)
     if candidate.is_absolute() or windows_candidate.is_absolute() or windows_candidate.drive:
-        raise ValueError(t("config.work_dir_not_relative"))
+        raise ConfigError(t("config.work_dir_not_relative"))
     target = Path(os.path.abspath(os.path.normpath(os.fspath(root / candidate))))
     try:
         target.relative_to(root)
     except ValueError as exc:
-        raise ValueError(t("config.work_dir_outside_project")) from exc
+        raise ConfigError(t("config.work_dir_outside_project")) from exc
     return target
 
 
@@ -571,13 +571,13 @@ def _parse_template_sections(
     if raw is None:
         return {}
     if not isinstance(raw, Mapping):
-        raise ValueError(_template_sections_error(source, t("config.must_be_mapping")))
+        raise ConfigError(_template_sections_error(source, t("config.must_be_mapping")))
 
     parsed: dict[str, tuple[TemplateSection, ...]] = {}
     for raw_type, raw_sections in raw.items():
         if not isinstance(raw_type, str) or raw_type not in DEFAULT_TEMPLATE_SECTION_HEADINGS:
             allowed = ", ".join(sorted(DEFAULT_TEMPLATE_SECTION_HEADINGS))
-            raise ValueError(
+            raise ConfigError(
                 _template_sections_error(
                     source,
                     t("config.template_sections_type_invalid", allowed=allowed, value=raw_type),
@@ -587,7 +587,7 @@ def _parse_template_sections(
             parsed[raw_type] = ()
             continue
         if not isinstance(raw_sections, list):
-            raise ValueError(
+            raise ConfigError(
                 _template_sections_error(
                     source, t("config.template_sections_not_list", doc_type=raw_type)
                 )
@@ -598,7 +598,7 @@ def _parse_template_sections(
         reserved = DEFAULT_TEMPLATE_SECTION_HEADINGS[raw_type]
         for index, raw_section in enumerate(raw_sections, start=1):
             if not isinstance(raw_section, Mapping):
-                raise ValueError(
+                raise ConfigError(
                     _template_sections_error(
                         source,
                         t("config.template_section_not_mapping", doc_type=raw_type, index=index),
@@ -607,14 +607,14 @@ def _parse_template_sections(
             heading = raw_section.get("heading")
             body = raw_section.get("body")
             if not isinstance(heading, str) or not heading.strip():
-                raise ValueError(
+                raise ConfigError(
                     _template_sections_error(
                         source,
                         t("config.template_section_heading_empty", doc_type=raw_type, index=index),
                     )
                 )
             if not isinstance(body, str) or not body.strip():
-                raise ValueError(
+                raise ConfigError(
                     _template_sections_error(
                         source,
                         t("config.template_section_body_empty", doc_type=raw_type, index=index),
@@ -622,14 +622,14 @@ def _parse_template_sections(
                 )
             heading = heading.strip()
             if "\n" in heading or "\r" in heading or heading.startswith("#"):
-                raise ValueError(
+                raise ConfigError(
                     _template_sections_error(
                         source,
                         t("config.template_section_heading_markdown", doc_type=raw_type, index=index),
                     )
                 )
             if heading in reserved:
-                raise ValueError(
+                raise ConfigError(
                     _template_sections_error(
                         source,
                         t(
@@ -641,7 +641,7 @@ def _parse_template_sections(
                     )
                 )
             if heading in seen:
-                raise ValueError(
+                raise ConfigError(
                     _template_sections_error(
                         source,
                         t("config.template_section_heading_duplicate", doc_type=raw_type, heading=heading),
@@ -733,13 +733,13 @@ def _release_tracking_layer(
         return {}
     if not isinstance(raw, Mapping):
         prefix = f"{source}: " if source is not None else "release_tracking: "
-        raise ValueError(prefix + t("config.must_be_mapping"))
+        raise ConfigError(prefix + t("config.must_be_mapping"))
 
     parsed: dict[str, object] = {}
     if "mode" in raw and raw.get("mode") is not None:
         mode = str(raw.get("mode")).strip().lower()
         if mode not in RELEASE_TRACKING_MODES:
-            raise ValueError(
+            raise ConfigError(
                 t(
                     "config.release_tracking_mode_invalid",
                     source=source or "release_tracking",
@@ -751,11 +751,11 @@ def _release_tracking_layer(
     if "tag_pattern" in raw and raw.get("tag_pattern") is not None:
         pattern = str(raw.get("tag_pattern")).strip()
         if not pattern:
-            raise ValueError(
+            raise ConfigError(
                 t("config.release_tracking_tag_pattern_empty", source=source or "release_tracking")
             )
         if from_project and pattern.lower() not in RELEASE_TAG_PATTERN_PRESETS:
-            raise ValueError(
+            raise ConfigError(
                 t(
                     "config.release_tracking_tag_pattern_project_custom",
                     source=source or "release_tracking",
@@ -767,7 +767,7 @@ def _release_tracking_layer(
     if "archive_group_by" in raw and raw.get("archive_group_by") is not None:
         grouping = str(raw.get("archive_group_by")).strip().lower()
         if grouping not in RELEASE_ARCHIVE_GROUPS:
-            raise ValueError(
+            raise ConfigError(
                 t(
                     "config.release_tracking_group_invalid",
                     source=source or "release_tracking",
@@ -789,7 +789,7 @@ def _release_tracking_layer(
         aliases = {"": "none", "none": "none", "no": "none", "v": "v", "optional": "optional", "either": "optional", "any": "optional"}
         normalized = aliases.get(prefix)
         if normalized is None:
-            raise ValueError(
+            raise ConfigError(
                 t(
                     "config.release_tracking_tag_prefix_invalid",
                     source=source or "release_tracking",
@@ -836,7 +836,7 @@ def _archive_partition_value(raw: object, *, source: Path | None = None) -> str 
     if value == "none":
         value = "flat"
     if value not in ARCHIVE_PARTITIONS:
-        raise ValueError(
+        raise ConfigError(
             t("config.archive_partition_invalid", source=source or "archive_partition", value=value)
         )
     return value
@@ -848,7 +848,7 @@ def _archive_layout_value(raw: object, *, source: Path | None = None) -> str | N
         return None
     value = str(raw).strip().lower()
     if value not in ARCHIVE_LAYOUTS:
-        raise ValueError(
+        raise ConfigError(
             t("config.archive_layout_invalid", source=source or "archive_layout", value=value)
         )
     return value
@@ -949,7 +949,7 @@ def load_config(
         elif profile in g_profiles:
             roots = _resolve_roots(g_profiles[profile], global_path.parent)
         else:
-            raise ValueError(t("config.profile_not_found", profile=profile))
+            raise ConfigError(t("config.profile_not_found", profile=profile))
     elif project_cfg.get("roots"):
         roots = _resolve_roots(project_cfg.get("roots"), base_dir)
     else:

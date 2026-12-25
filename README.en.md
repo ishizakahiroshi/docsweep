@@ -23,6 +23,7 @@ and gives you a cross-project INDEX at a glance.
 > - In a project's `.docsweep.yaml`, `archive_dir` can point only inside that project,
 >   `release_tracking.tag_pattern` accepts only the preset names, and the record of which AI wrote a
 >   document (`provenance`) cannot be turned on. Put these in your own `~/.docsweep/config.yaml` instead.
+>   A custom `tag_pattern` left in one project stops `sweep` for every project until you move it.
 > - If the work queue is a symlink to a folder outside the project, list that folder in
 >   `trusted_queue_dirs` in `~/.docsweep/config.yaml`. Windows junctions need no entry to be archived.
 > - `new` and `provenance init` / `start` stop when a model ID or name is given without its source.

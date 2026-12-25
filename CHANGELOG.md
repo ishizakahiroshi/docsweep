@@ -11,8 +11,8 @@
 
 - **`--project-dir` の意味が変わった。** 付けたコマンド（`sweep`・`promote`・`auto-triage`・`triage`・`release close`・`undo` など）は、そのフォルダの中の文書だけを対象にする。これまでは設定を読む場所を決めるだけで、対象は roots の全プロジェクトのままだった。`--project-dir` を付けたまま全プロジェクトを片付けていた定期実行やスクリプトは、上げたあとは 1 つのプロジェクトしか片付けなくなるので、`--project-dir` を外す。roots に入っていないフォルダも指定できる。`INDEX.md` と `index-sync` / `index-rebuild` は、今までどおり全プロジェクトを扱う。無いフォルダを渡したときは、終了コード 2 で止める。
 - プロジェクトの `.docsweep.yaml` の `archive_dir` に、絶対パスやプロジェクトの外を指す値を書くと、その文書は移さず失敗にする。プロジェクトの外へ移したいときは `~/.docsweep/config.yaml` の `archive_dir` に書く。`types:` の中の `archive_dir` も同じ。
-- 作業 queue を symlink でプロジェクトの外へ出している場合は、その先のフォルダを `~/.docsweep/config.yaml` の `trusted_queue_dirs` に書く必要がある（書くまで、その queue の文書は移さず失敗に出る）。junction の queue は書かなくてよい。
-- プロジェクトの `.docsweep.yaml` の `release_tracking.tag_pattern` に独自の正規表現を書くと、設定の誤りとして止まる。独自の正規表現を使うときは `~/.docsweep/config.yaml` に書く。
+- 作業 queue を symlink でプロジェクトの外へ出している場合は、その先のフォルダを `~/.docsweep/config.yaml` の `trusted_queue_dirs` に書く必要がある（書くまで、その queue の文書は移さず失敗に出る）。junction の queue は書かなくてよい（スキャンルートの外にある queue の文書を Web UI と MCP で開いて直すときだけは、junction でも要る）。
+- プロジェクトの `.docsweep.yaml` の `release_tracking.tag_pattern` に独自の正規表現を書くと、設定の誤りとして止まる。直すまでは、そのプロジェクトが対象に入る `sweep`・`promote`・`new` などが、ほかのプロジェクトの分も含めて何もせず、直す場所を出して終了コード 2 で終わる。独自の正規表現を使うときは `~/.docsweep/config.yaml` に書く。
 - provenance は `~/.docsweep/config.yaml` でだけ有効にできる。プロジェクトの `.docsweep.yaml` では、無効にすること・`manager: repo` への委譲・台帳の場所の変更（そのプロジェクトか `~/.docsweep` の中の `.csv` だけ）ができる。
 - `new` と `provenance init` / `start` は、モデルの ID か表示名を渡したのに出どころ（`--ai-model-source` / `--model-source` / `DOCSWEEP_AI_MODEL_SOURCE`）が無いとき、何も書かずに止まる（終了コード 2）。これまでは、渡した値が警告だけで捨てられ、作成・実行のモデルが `unknown` のまま記録されていた。何も渡さないときは、今までどおり `unknown` で記録する。
 - 状態ラベルの前にことばを足した書き方（`[v0.1.0 完了]` など）で状態として読むのは、前置きが版・日付・`draft` のときだけにした。それ以外の前置きのラベルは要修正として出る。
