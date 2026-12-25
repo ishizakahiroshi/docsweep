@@ -87,6 +87,20 @@ def test_index_backed_lists_show_only_the_named_project(two, capsys) -> None:
     assert b.is_dir()
 
 
+@pytest.mark.parametrize("where", ["other project", "outside the roots", "inside"])
+def test_brief_and_activity_answer_for_the_named_project(
+    two, tmp_path: Path, capsys, monkeypatch, where: str
+) -> None:
+    """別のプロジェクトの中で打っても、今いるほうを「作業文書がありません」と答えない。"""
+    a, b, common = two
+    monkeypatch.chdir({"other project": b, "outside the roots": tmp_path, "inside": a / "docs"}[where])
+    scope = [*common, "--project-dir", str(a), "--json"]
+    (brief,) = _json(capsys, ["brief", *scope])["projects"]
+    assert (brief["project"], brief["open_count"]) == ("a", 1)
+    activity = json.dumps(_json(capsys, ["activity", *scope]))
+    assert "plan_a-watch.md" in activity and "plan_b-" not in activity
+
+
 def test_plain_undo_finds_the_move_and_named_undo_leaves_others(two) -> None:
     """移動の記録は今までどおりスキャンルートに残り、--project-dir の無い undo でも戻せる。"""
     a, b, common = two
