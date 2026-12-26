@@ -11,6 +11,13 @@ H1 ステータスラベル（`[完了]` / `[計画]` / `[廃止]` 等）を機�
 **何が嬉しいのか・どう使うのかを画面付きで見る**:
 [docsweep の使い方](https://ishizakahiroshi.com/articles/docsweep/usage.html)
 
+> **0.9 以前から 0.10.0 へ上げる方へ**: `--project-dir` の意味が変わりました。付けたコマンド
+> （`sweep` / `promote` / `triage` など）は、**そのフォルダの中の文書だけ**を対象にします。
+> 0.9 までは設定を読む場所を決めるだけで、`roots:` の全プロジェクトが対象のままでした。
+> 定期実行やスクリプトで `--project-dir` を付けたまま全プロジェクトを片付けていたなら、外してください。
+> ほかに動きが変わる所は [CHANGELOG の 0.10.0](https://github.com/ishizakahiroshi/docsweep/blob/main/CHANGELOG.md)
+> の先頭にまとめてあります。
+
 ## OKF（Open Knowledge Format）v0.2 対応
 
 docsweep は [OKF v0.2 の公式仕様](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md)
@@ -623,7 +630,8 @@ python -m docsweep scan --all --project docsweep --json
 # 「docsweep プロジェクトの俯瞰を圧縮 JSON で」
 python -m docsweep summary --project docsweep
 
-# 名前の代わりにフォルダで指定（その中の文書だけを対象にし、設定もそこの .docsweep.yaml から読む）
+# 名前の代わりにフォルダで指定（その中の文書だけを対象にし、設定もそこの .docsweep.yaml から読む。
+# 0.9 までは設定を読むだけで、対象は絞らなかった）
 python -m docsweep sweep --dry-run --project-dir ./many-ai-cli
 ```
 

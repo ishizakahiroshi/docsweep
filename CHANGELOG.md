@@ -5,6 +5,20 @@
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-26
+
+### 上げる前に読む（動きが変わるもの）
+
+- **`--project-dir` の意味が変わった。** 付けたコマンド（`sweep`・`promote`・`auto-triage`・`triage`・`release close`・`undo` など）は、そのフォルダの中の文書だけを対象にする。これまでは設定を読む場所を決めるだけで、対象は roots の全プロジェクトのままだった。`--project-dir` を付けたまま全プロジェクトを片付けていた定期実行やスクリプトは、上げたあとは 1 つのプロジェクトしか片付けなくなるので、`--project-dir` を外す。roots に入っていないフォルダも指定できる。`INDEX.md` と `index-sync` / `index-rebuild` は、今までどおり全プロジェクトを扱う。無いフォルダを渡したときは、終了コード 2 で止める。
+- プロジェクトの `.docsweep.yaml` の `archive_dir` に、絶対パスやプロジェクトの外を指す値を書くと、その文書は移さず失敗にする。プロジェクトの外へ移したいときは `~/.docsweep/config.yaml` の `archive_dir` に書く。`types:` の中の `archive_dir` も同じ。
+- 作業 queue を symlink でプロジェクトの外へ出している場合は、その先のフォルダを `~/.docsweep/config.yaml` の `trusted_queue_dirs` に書く必要がある（書くまで、その queue の文書は移さず失敗に出る）。junction の queue は書かなくてよい（スキャンルートの外にある queue の文書を Web UI と MCP で開いて直すときだけは、junction でも要る）。
+- プロジェクトの `.docsweep.yaml` の `release_tracking.tag_pattern` に独自の正規表現を書くと、設定の誤りとして止まる。直すまでは、そのプロジェクトが対象に入る `sweep`・`promote`・`new` などが、ほかのプロジェクトの分も含めて何もせず、直す場所を出して終了コード 2 で終わる。独自の正規表現を使うときは `~/.docsweep/config.yaml` に書く。
+- provenance は `~/.docsweep/config.yaml` でだけ有効にできる。プロジェクトの `.docsweep.yaml` では、無効にすること・`manager: repo` への委譲・台帳の場所の変更（そのプロジェクトか `~/.docsweep` の中の `.csv` だけ）ができる。
+- `new` と `provenance init` / `start` は、モデルの ID か表示名を渡したのに出どころ（`--ai-model-source` / `--model-source` / `DOCSWEEP_AI_MODEL_SOURCE`）が無いとき、何も書かずに止まる（終了コード 2）。これまでは、渡した値が警告だけで捨てられ、作成・実行のモデルが `unknown` のまま記録されていた。何も渡さないときは、今までどおり `unknown` で記録する。
+- 状態ラベルの前にことばを足した書き方（`[v0.1.0 完了]` など）で状態として読むのは、前置きが版・日付・`draft` のときだけにした。それ以外の前置きのラベルは要修正として出る。
+- 配布する pre-commit hook はリポジトリへの写しなので、docsweep を上げただけでは新しくならない。使っているリポジトリでは、この版の `templates/` の `install-hooks.sh`（Windows は `install-hooks.ps1`）をもう一度実行する。
+- ほかに、下の Security と Fixed にも、これまで通っていた操作が止まる物がある（Web UI へ自作のスクリプトから送る POST の token、空でないフォルダへの `demo --dir`、無いパスを渡した MCP の `update_*` など）。
+
 ### Added
 
 - `provenance check` が、context配分 で種別が done（旧表記 fix）なのに AI実行 の列が無いか空の C を警告するようにした。C を終えてから実行の記録を後で足す、を早く見つけるため。警告なので、既存の文書は不合格にならない。
@@ -27,6 +41,7 @@
 - 配布する pre-commit hook（`templates/.githooks/docsweep-check.py`）が、作業ツリーではなく commit される中身（index）を検査するようにした。改名・複製した文書も対象にする。中身を読めないときは止める。中身は 1 本の git から 1 件ずつ読み、全部を一度にメモリへ溜めない。
 - hook が `work_dir` / `work_policy` / `secret_policy` を docsweep 本体と同じ順（プロジェクトの `.docsweep.yaml` → `~/.docsweep/config.yaml` → 既定）で解き、分からない `work_policy` を private として扱うようにした。PyYAML の無い環境で、行末コメントや字下げした入れ子の行を値に読んでいたのも直した。
 - `closeout-check` と `linkcheck` が、plan の「変更予定ファイル」に書かれた UNC パス（`\\host\share\...`）やデバイスパス（`\\?\...`）の存在を確かめず、`git log` にも渡さないようにした。Windows では存在の確認だけで相手のホストへ繋ぎ、利用者の資格情報で認証しようとしていた。`closeout-check` はプロジェクトの外のパスの存在も確かめず、`exists` を `null`（未確認）で返す。
+- `[web]` で入る markdown の下限を 3.8.1 に、`[resurrect]` で入る sentence-transformers の下限を 5.6.0 に上げた。公表された弱さのある版（壊れた HTML を含む文書のプレビューが例外で落ちる GHSA-5wmx-573v-2qwq、いまのフォルダにあるモデルと同じ名前のフォルダの Python を確かめずに動かす GHSA-jhr6-gm9c-rqjv）が、上げたあとも残らないようにするため。
 
 ### Fixed
 
@@ -85,22 +100,16 @@
 - 看板の `review:` の検索と needs_decision の絞り込みが正しく効かず、cross の画面のプロジェクト名を押しても絞られず、期日の無いカードを「今日」へ落とせなかったのを直した。
 - MCP の `update_content` / `update_status` / `update_due` に無いパスを渡すと、新しいファイルができて成功と返るか例外で止まっていたのを直した。`kind: not_found` のエラーを返す。
 - MCP の `set_project_enabled` と `docsweep project enable|disable` にプロジェクト名を渡すと、実在しない場所を除外に入れて成功と返していたのを直した。一意な名前はそのプロジェクトとして扱い、当たらない名前はエラーにする。
+- Windows で 2 つの archive を同時に始めると、片方が順番を待たずに Permission denied で止まることがあったのを直した。
+- archive の途中で元の文書がほかの操作で先に動いていたとき、archive に 0 バイトのファイルが残っていたのを直した。
+- `~/.docsweep/config.yaml` を symlink にしていると、`config user.name` が link を通常のファイルに置き換え、link の先の設定には書いていなかったのを直した。
+- README の、書いてある通りに打っても動かなかった所を直した（Claude Code への MCP の登録・`capture --from file` の例・`profiles` の例の字下げ）。
 
 ### Changed
 
 - 索引（`index-sync`）を使っているとき、`new`・`sweep`・`undo`（Web UI と MCP からの分を含む）のあとに、そのプロジェクトの分だけ索引を自動で更新するようにした。これまでは、作った文書が次の `index-sync` まで一覧に出なかった。索引を作っていないときは何もしない。
 - 看板の列の一括ボタン・「全選択」（`a` キーを含む）・プロジェクトでの選択は、検索・絞り込み・「今日は見ない」で画面に出ていないカードを対象にしないようにした。1 枚ずつ選んだカードは、あとで絞り込んでも選んだまま残り、確認に画面に出ていない件数を出す。
 - `undo` は、archive した文書が手で消されていて戻せない操作を、飛ばしたことを出してから 1 つ前の操作へ進むようにした。これまでは同じところで失敗し続け、それより前の archive を戻せなかった。`--json` では `skipped` に出る。
-- `--project-dir` を付けたコマンド（`promote`・`sweep`・`auto-triage`・`triage`・`release close`・`undo` など）は、そのフォルダの中の文書だけを対象にするようにした。これまでは設定を読む場所を決めるだけで、対象は roots の全プロジェクトのままだった。roots に入っていないフォルダも指定できる。`INDEX.md` と `index-sync` / `index-rebuild` は、今までどおり全プロジェクトを扱う。無いフォルダを渡したときは、終了コード 2 で止める。
-- 状態ラベルの前にことばを足した書き方（`[v0.1.0 完了]` など）で状態として読むのは、前置きが版・日付・`draft` のときだけにした。それ以外の前置きのラベルは要修正として出る。
-
-- プロジェクトの `.docsweep.yaml` の `types:` に書いた `archive_dir` も、そのプロジェクトの中だけを指せる。
-- 作業 queue を symlink でプロジェクトの外へ出している場合は、その先のフォルダを `~/.docsweep/config.yaml` の `trusted_queue_dirs` に書く必要がある（書くまで、その queue の文書は移さず失敗に出る）。junction の queue は書かなくてよい。
-
-- プロジェクトの `.docsweep.yaml` の `archive_dir` に、絶対パスやプロジェクトの外を指す値を書くと、その文書は移さず失敗にする。プロジェクトの外へ移したいときは `~/.docsweep/config.yaml` の `archive_dir` に書く。
-- プロジェクトの `.docsweep.yaml` の `release_tracking.tag_pattern` に独自の正規表現を書くと、設定の誤りとして止まる。独自の正規表現を使うときは `~/.docsweep/config.yaml` に書く。
-- provenance は `~/.docsweep/config.yaml` でだけ有効にできる。プロジェクトの `.docsweep.yaml` では、無効にすること・`manager: repo` への委譲・台帳の場所の変更（そのプロジェクトか `~/.docsweep` の中の `.csv` だけ）ができる。
-- `new` と `provenance init` / `start` は、モデルの ID か表示名を渡したのに出どころ（`--ai-model-source` / `--model-source` / `DOCSWEEP_AI_MODEL_SOURCE`）が無いとき、何も書かずに止まる（終了コード 2）。これまでは、渡した値が警告だけで捨てられ、作成・実行のモデルが `unknown` のまま記録されていた。何も渡さないときは、今までどおり `unknown` で記録する。
 
 ## [0.9.2] - 2026-12-18
 

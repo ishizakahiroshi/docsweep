@@ -18,6 +18,8 @@ def test_jinja_security_floor_and_existing_dependency_floors_are_explicit():
     assert '"jinja2>=3.1.6"' in text
     assert '"starlette>=1.3.1"' in text
     assert '"python-multipart>=0.0.30"' in text
+    assert '"markdown>=3.8.1"' in text
+    assert '"sentence-transformers>=5.6.0"' in text
 
 
 def test_installed_jinja_is_not_below_security_floor():

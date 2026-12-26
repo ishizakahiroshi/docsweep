@@ -171,12 +171,17 @@ def _detect_cwd_project(config: Config) -> str | None:
     """現在ディレクトリが含まれるプロジェクトを推測する（``cwd プロジェクト`` 既定）。
 
     索引作成と同じ project marker の遡り規則を使う。範囲外なら None（呼び出し側で
-    他のフォールバック）。
+    他のフォールバック）。``--project-dir`` で名指しされたフォルダの外にいるときは、
+    現在ディレクトリではなく、そのフォルダのプロジェクトにする。
     """
     import os
 
-    cwd = Path(os.getcwd()).resolve()
-    project_root = detect_project_for_path(cwd, config)
+    here = Path(os.getcwd()).resolve()
+    if config.only_project is not None:
+        named = config.only_project.resolve()
+        if not here.is_relative_to(named):
+            here = named
+    project_root = detect_project_for_path(here, config)
     return project_root.name if project_root is not None else None
 
 
