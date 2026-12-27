@@ -1,10 +1,12 @@
 """看板の編集欄が、保存した項目・書きかけの本文・改行を黙って失わないことの固定。
 
-画面側の JS は DOM の試験環境が無いので、``test_edit_pane_raw_guard.py`` と同じく守りの形を字面で確かめる。
+本文保存は Node があれば実際の JS に遅延応答を返す。他の画面操作は守りの形を字面で確かめる。
 """
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -66,6 +68,23 @@ def _js(name: str) -> str:
 def _function(js: str, head: str) -> str:
     body = js[js.index(head):]
     return body[: body.index("\n  }\n")]
+
+
+def test_pending_save_keeps_later_edits_and_ignores_stale_responses() -> None:
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is required to exercise the editor")
+    features = subprocess.run(
+        [node, "-p", "typeof Response !== 'undefined' && typeof Response.json === 'function'"],
+        capture_output=True,
+        check=True,
+        text=True,
+        timeout=5,
+    )
+    if features.stdout.strip() != "true":
+        pytest.skip("The editor tests require Node.js with Response.json()")
+    suite = Path(__file__).with_name("edit-save.test.mjs")
+    subprocess.run([node, "--test", str(suite)], check=True, timeout=15)
 
 
 def test_saving_fields_refreshes_the_editor_text() -> None:

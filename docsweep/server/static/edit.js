@@ -13,7 +13,10 @@
   let editable = false;
   // 読み込みの連番。カードを素早く切り替えたとき、古い応答を新しいカードに入れない。
   let loadSeq = 0;
-  // 読み込んだ時点の原文（保存前の差分の基準）。
+  // 同じ読み込みに対する保存は一度に 1 件。応答待ちの間も編集は許す。
+  let savingSeq = null;
+  let saveUnconfirmed = false;
+  // 読み込んだ原文、または保存を確認できた送信時点の本文。
   let originalContent = "";
 
   function $(sel) { return document.querySelector(sel); }
@@ -97,7 +100,7 @@
   // 本文の編集欄に、まだ保存していない変更があるか。
   function isDirty() {
     const ta = $(".ep-textarea");
-    return !!ta && editable && ta.value !== originalContent;
+    return !!ta && editable && (savingSeq === loadSeq || saveUnconfirmed || ta.value !== originalContent);
   }
 
   // 原文を編集欄へ入れる。textarea は改行を LF にそろえるので、差分の基準には入れた後の値を使う
@@ -107,6 +110,7 @@
     if (!ta) return;
     ta.value = raw.content;
     originalContent = ta.value;
+    saveUnconfirmed = false;
     editable = true;
     ta.disabled = false;
     if (raw.mtime) currentMtime = String(raw.mtime);
@@ -117,8 +121,8 @@
   async function refreshEditor() {
     const path = currentPath;
     const seq = loadSeq;
-    const raw = await loadRawContent(path);
-    if (seq !== loadSeq) return;
+    const raw = await loadRawContent(path).catch(() => null);
+    if (seq !== loadSeq || isDirty()) return;
     if (raw && typeof raw.content === "string") {
       fillEditor(raw);
       return;
@@ -150,6 +154,7 @@
     if (taInit) {
       taInit.value = "";
       taInit.disabled = true;
+      taInit.readOnly = false;
       taInit.placeholder = "";
     }
     const pathLabel = $(".ep-path");
@@ -208,13 +213,30 @@
     return { changed: changed, text: lines.join("\n") };
   }
 
+  async function savedAsSent(sp, body) {
+    if (!Number.isFinite(body?.new_mtime) || !/^[0-9a-f]{64}$/.test(body.new_sha256)) return false;
+    const content = sp.get("content");
+    if (!globalThis.crypto?.subtle) {
+      // Web Crypto が使えない場合だけ、編集欄には触れずに保存結果を読み返す。
+      const raw = await loadRawContent(sp.get("path"));
+      return raw?.mtime === body.new_mtime && raw.content.replace(/\r\n/g, "\n") === content;
+    }
+    const matches = async (text) => {
+      const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+      return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("") === body.new_sha256;
+    };
+    // サーバーが元の文書に合わせて改行を CRLF に戻す場合もある。
+    return await matches(content) || (content.includes("\n") && matches(content.replace(/\n/g, "\r\n")));
+  }
+
   async function saveContent() {
     if (!currentPath || !editable) return;
     const ta = $(".ep-textarea");
-    if (!ta) return;
+    if (!ta || ta.readOnly || savingSeq === loadSeq) return;
+    const content = ta.value;
     // 保存前 diff プレビュー（必須・P16）
-    if (originalContent !== ta.value) {
-      const d = simpleDiffPreview(originalContent, ta.value);
+    if (originalContent !== content) {
+      const d = simpleDiffPreview(originalContent, content);
       const msg = (d.changed
         ? (DS_T("save_diff_head", d.changed) + "\n\n" + (d.text || DS_T("save_diff_structural")) + "\n\n")
         : "") + DS_T("save_confirm");
@@ -223,57 +245,90 @@
     const sp = new URLSearchParams();
     sp.set("token", TOKEN);
     sp.set("path", currentPath);
-    sp.set("content", ta.value);
+    sp.set("content", content);
     sp.set("expected_mtime", currentMtime || "");
-    const res = await fetch("/api/cards/content", {
-      method: "POST",
-      headers: { "X-Docsweep-Token": TOKEN, "Content-Type": "application/x-www-form-urlencoded" },
-      body: sp.toString(),
-    });
-    const body = await res.json().catch(() => null);
-    if (res.status === 409) {
+    const seq = loadSeq;
+    savingSeq = seq;
+    let res, body, confirmed;
+    try {
+      res = await fetch("/api/cards/content", {
+        method: "POST",
+        headers: { "X-Docsweep-Token": TOKEN, "Content-Type": "application/x-www-form-urlencoded" },
+        body: sp.toString(),
+      });
+      body = await res.json().catch(() => null);
+      if (seq !== loadSeq) return;
+      confirmed = res.ok && await savedAsSent(sp, body);
+    } catch {
+      confirmed = false;
+    } finally {
+      if (savingSeq === seq) savingSeq = null;
+    }
+    if (seq !== loadSeq) return;
+    if (res?.status === 409) {
       window.alert(DS_T("save_conflict"));
       return;
     }
-    if (!res.ok) {
+    if (res && !res.ok) {
       window.alert(DS_T("save_failed", body && body.detail ? body.detail : DS_T("http_status", res.status)));
       return;
     }
-    if (body && body.warnings && body.warnings.length) {
+    if (!confirmed) {
+      saveUnconfirmed = true;
+      window.alert(DS_T("save_unconfirmed"));
+      return;
+    }
+    saveUnconfirmed = false;
+    currentMtime = String(body.new_mtime);
+    originalContent = content;
+    const mtimeLabel = $(".ep-mtime");
+    if (mtimeLabel) mtimeLabel.textContent = DS_T(isDirty() ? "mtime_label" : "saved_mtime", currentMtime);
+    if (body.warnings && body.warnings.length) {
       window.alert(DS_T("saved_with_warnings") + "\n" + body.warnings.join("\n"));
     }
-    currentMtime = body && body.new_mtime ? body.new_mtime : currentMtime;
-    originalContent = ta.value;
-    const mtimeLabel = $(".ep-mtime");
-    if (mtimeLabel) mtimeLabel.textContent = DS_T("saved_mtime", currentMtime);
     if (typeof window.__docsweepReloadBoard === "function") {
       window.__docsweepReloadBoard();
     }
   }
 
-  async function postOkfField(field, value) {
-    if (!currentPath) return null;
-    const sp = new URLSearchParams();
+  // 項目更新から原文の再読込までだけ本文を保護する。別の読み込みのロックは解除しない。
+  async function withReadOnlyBody(update) {
+    const ta = $(".ep-textarea");
+    if (!currentPath || !editable || !ta || ta.readOnly) return;
+    const seq = loadSeq;
+    ta.readOnly = true;
+    try {
+      await update(seq);
+    } finally {
+      if (seq === loadSeq) ta.readOnly = false;
+    }
+  }
+
+  async function postFieldChange(seq, url, params, mtime) {
+    const sp = new URLSearchParams(params);
     sp.set("token", TOKEN);
     sp.set("path", currentPath);
-    sp.set("field", field);
-    sp.set("value", value);
-    if (currentMtime) sp.set("expected_mtime", currentMtime);
-    const res = await fetch("/api/cards/frontmatter", {
+    if (mtime) sp.set("expected_mtime", mtime);
+    const res = await fetch(url, {
       method: "POST",
       headers: { "X-Docsweep-Token": TOKEN, "Content-Type": "application/x-www-form-urlencoded" },
       body: sp.toString(),
-    });
-    const body = await res.json().catch(() => null);
-    if (res.status === 409) {
+    }).catch(() => null);
+    const body = res && await res.json().catch(() => null);
+    if (seq !== loadSeq) return null;
+    if (!res || (res.ok && !body)) {
+      window.alert(DS_T("save_unconfirmed"));
+      return null;
+    }
+    if (url === "/api/cards/frontmatter" && res.status === 409) {
       window.alert(DS_T("fm_save_conflict"));
       return null;
     }
     if (!res.ok) {
-      window.alert(DS_T("fm_save_failed", body && body.detail ? body.detail : DS_T("http_status", res.status)));
+      window.alert(DS_T(url === "/api/cards/claim" ? "claim_failed" : "fm_save_failed",
+        body?.detail || DS_T("http_status", res.status)));
       return null;
     }
-    if (body && body.new_mtime) currentMtime = String(body.new_mtime);
     return body;
   }
 
@@ -286,50 +341,43 @@
     const related = section.querySelector("[data-bind='related']").value || "";
     const reviewStatus = section.querySelector("[data-bind='review_status']").value || "";
     const status = section.querySelector("[data-bind='okf-status']");
-    // 1 フィールドずつ書く（後方互換を保ちつつ、不正値のフィールドだけ弾く挙動になる）。
-    let lastOk = null;
-    for (const [field, value] of [["owner", owner], ["tags", tags], ["related", related], ["review_status", reviewStatus]]) {
-      const r = await postOkfField(field, value);
-      if (r === null) {
-        if (status) status.textContent = DS_T("okf_aborted", field);
-        // 途中まで保存できた分があるので、原文は読み直しておく。
-        if (lastOk) await refreshEditor();
-        return;
+    await withReadOnlyBody(async (seq) => {
+      // 項目間だけで mtime を引き継ぎ、本文の基準は原文を読み直してから更新する。
+      let lastOk = null;
+      for (const [field, value] of [["owner", owner], ["tags", tags], ["related", related], ["review_status", reviewStatus]]) {
+        const r = await postFieldChange(seq, "/api/cards/frontmatter", { field, value }, lastOk?.new_mtime ?? currentMtime);
+        if (seq !== loadSeq) return;
+        if (r === null) {
+          if (status) status.textContent = DS_T("okf_aborted", field);
+          if (lastOk) await refreshEditor();
+          return;
+        }
+        lastOk = r;
       }
-      lastOk = r;
-    }
-    await refreshEditor();
-    if (status) status.textContent = DS_T("okf_saved", currentMtime);
-    if (typeof window.__docsweepReloadBoard === "function") {
-      window.__docsweepReloadBoard();
-    }
+      await refreshEditor();
+      if (seq !== loadSeq || !editable || isDirty()) return;
+      if (status) status.textContent = DS_T("okf_saved", currentMtime);
+      if (typeof window.__docsweepReloadBoard === "function") {
+        window.__docsweepReloadBoard();
+      }
+    });
   }
 
   async function claim(unclaim) {
     if (!currentPath) return;
     if (isDirty()) { window.alert(DS_T("save_body_first")); return; }
-    const sp = new URLSearchParams();
-    sp.set("token", TOKEN);
-    sp.set("path", currentPath);
-    if (unclaim) sp.set("unclaim", "true");
-    if (currentMtime) sp.set("expected_mtime", currentMtime);
-    const res = await fetch("/api/cards/claim", {
-      method: "POST",
-      headers: { "X-Docsweep-Token": TOKEN, "Content-Type": "application/x-www-form-urlencoded" },
-      body: sp.toString(),
+    await withReadOnlyBody(async (seq) => {
+      const params = unclaim ? { unclaim: "true" } : {};
+      const body = await postFieldChange(seq, "/api/cards/claim", params, currentMtime);
+      if (seq !== loadSeq || !body) return;
+      const ownerInput = document.querySelector(".ep-okf [data-bind='owner']");
+      if (ownerInput) ownerInput.value = body.owner || "";
+      await refreshEditor();
+      if (seq !== loadSeq || !editable || isDirty()) return;
+      if (typeof window.__docsweepReloadBoard === "function") {
+        window.__docsweepReloadBoard();
+      }
     });
-    const body = await res.json().catch(() => null);
-    if (!res.ok) {
-      window.alert(DS_T("claim_failed", body && body.detail ? body.detail : DS_T("http_status", res.status)));
-      return;
-    }
-    if (body && body.new_mtime) currentMtime = String(body.new_mtime);
-    const ownerInput = document.querySelector(".ep-okf [data-bind='owner']");
-    if (ownerInput) ownerInput.value = (body && body.owner) || "";
-    await refreshEditor();
-    if (typeof window.__docsweepReloadBoard === "function") {
-      window.__docsweepReloadBoard();
-    }
   }
 
   // プレビューの「エディタで開く」「フォルダを開く」。

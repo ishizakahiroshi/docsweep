@@ -294,6 +294,7 @@
   "js.saved_mtime": "保存しました (mtime={0})",
   "js.save_conflict": "保存に失敗しました: 他のエディタが同じファイルを変更しています（mtime conflict）。\nカードを再選択して最新版を読み込み直してください。",
   "js.save_failed": "保存に失敗しました: {0}",
+  "js.save_unconfirmed": "保存を確認できませんでした。再読み込みの前に編集内容をコピーしてください。",
   "js.fm_save_conflict": "frontmatter 保存に失敗しました: 他のエディタが同じファイルを変更しています（mtime conflict）。\nカードを再選択して最新版を読み込み直してください。",
   "js.fm_save_failed": "frontmatter 保存に失敗しました: {0}",
   "js.okf_aborted": "保存中断（{0}）",

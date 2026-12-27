@@ -294,6 +294,7 @@
   "js.saved_mtime": "Saved (mtime={0})",
   "js.save_conflict": "Save failed: another editor changed the same file (mtime conflict).\nRe-select the card to reload the latest version.",
   "js.save_failed": "Save failed: {0}",
+  "js.save_unconfirmed": "Could not confirm the save. Copy your edits before reloading.",
   "js.fm_save_conflict": "Failed to save frontmatter: another editor changed the same file (mtime conflict).\nRe-select the card to reload the latest version.",
   "js.fm_save_failed": "Failed to save frontmatter: {0}",
   "js.okf_aborted": "Save aborted ({0})",
