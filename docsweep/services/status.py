@@ -17,10 +17,9 @@ from pathlib import Path
 from ..archive import _move_log_lock, _now_iso, append_move_log
 from ..atomic import update_line
 from ..config import Config
-from ..detect import _H1_LABEL_RE, _H1_RE, mask_code_fences
+from ..detect import _H1_LABEL_RE, _H1_RE, frontmatter_state, mask_code_fences
 from ..i18n import t
 from ..models import MoveLogEntry
-from ..okf import is_okf_lifecycle_status
 from ..state import record_label_transition, should_reset_postpone
 from .frontmatter import (
     _format_value,
@@ -200,15 +199,8 @@ def update_status(
     old_frontmatter_value: str | None = None
     frontmatter = read_frontmatter(Path(abs_path))
     if frontmatter is not None:
-        frontmatter_field = "docsweep_state"
-        if "docsweep_state" not in frontmatter:
-            raw_status = frontmatter.get("status")
-            if (
-                raw_status is not None
-                and not is_okf_lifecycle_status(raw_status)
-                and config.state_model.match(str(raw_status)) is not None
-            ):
-                frontmatter_field = "status"
+        frontmatter_field, current = frontmatter_state(frontmatter, sm)
+        old_state_key = current or old_state_key
         old_frontmatter_value = _read_current(text_before, frontmatter_field)
 
     # plan / bugfix を [様子見] へ移すときは、前の状態の due を卒業期限へ張り替える。
@@ -259,7 +251,7 @@ def update_status(
         from_label=old_label, to_label=new_label, reset_postpone=reset,
     )
 
-    archive_triggered = new_state_key in {"done", "discarded"}
+    archive_triggered = target.archive and new_state_key in {"done", "discarded"}
 
     return UpdateStatusResult(
         path=Path(abs_path).resolve().as_posix(),
@@ -377,6 +369,7 @@ def revert_state_rewrite(entry: dict) -> None:
         def _xform(source: str) -> str:
             if before is None:
                 return _remove_field(source, field_name)
-            return _replace_or_insert(source, field_name, f"{field_name}: {before}")
+            value = f" {before}" if before.strip() else before
+            return _replace_or_insert(source, field_name, f"{field_name}:{value}")
 
     update_line(path, transform=_xform, expected_mtime=mtime)

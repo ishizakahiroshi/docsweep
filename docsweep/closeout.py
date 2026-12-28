@@ -27,7 +27,7 @@ from .detect import (
 from .doc_vocab import heading, heading_variants
 from .i18n import SUPPORTED_LANGS, t, variants
 from .linkcheck import _extract_files_from_section, _extract_section
-from .scan import ALWAYS_SKIP_DIRS, _is_ignored, _read_gitignore
+from .scan import ALWAYS_SKIP_DIRS, _archive_filter, _is_ignored, _is_work_queue_path, _read_gitignore
 from .services.frontmatter import read_frontmatter_text
 
 
@@ -337,19 +337,18 @@ def _iter_plan_paths(project_root: Path, anchor: Path, config: Config) -> list[P
     if _path_key(anchor) != _path_key(project_root) and anchor.is_dir():
         roots.append(anchor)
     found: dict[str, Path] = {}
-    archive_names = {str(config.archive_dir or "archive").replace("\\", "/").rstrip("/").split("/")[-1]}
-    archive_names.update(
-        str(type_def.archive_dir).replace("\\", "/").rstrip("/").split("/")[-1]
-        for type_def in config.types
-        if type_def.archive_dir
-    )
+    is_archive = _archive_filter(project_root, config)
+    project_cache: dict[Path, Path] = {}
     ignore_patterns = list(config.ignore)
     if config.use_gitignore:
         ignore_patterns.extend(_read_gitignore(project_root))
     anchor = _lexical_path(anchor)
 
     def _anchor_scope(candidate: Path) -> bool:
-        return _is_under(anchor, candidate) or _is_under(candidate, anchor)
+        return (
+            _is_under(anchor, candidate) or _is_under(candidate, anchor)
+            or _is_work_queue_path(candidate, project_root, config, project_cache)
+        )
 
     for start in roots:
         if not start.is_dir():
@@ -361,7 +360,7 @@ def _iter_plan_paths(project_root: Path, anchor: Path, config: Config) -> list[P
             for name in dirnames:
                 child = current / name
                 rel = f"{rel_dir}/{name}" if rel_dir != "." else name
-                if name in ALWAYS_SKIP_DIRS or name in archive_names:
+                if name in ALWAYS_SKIP_DIRS or is_archive(child):
                     continue
                 if _is_ignored(rel, name, ignore_patterns) and not _anchor_scope(child):
                     continue
@@ -373,7 +372,7 @@ def _iter_plan_paths(project_root: Path, anchor: Path, config: Config) -> list[P
                     continue
                 path = current / filename
                 rel = path.relative_to(project_root).as_posix()
-                if _is_ignored(rel, filename, ignore_patterns) and not _is_under(current, anchor):
+                if _is_ignored(rel, filename, ignore_patterns) and not _anchor_scope(path):
                     continue
                 found.setdefault(_path_key(path), path)
     return sorted(found.values(), key=lambda path: path.as_posix().lower())
@@ -504,10 +503,20 @@ def _relevant_sections(doc: _CloseoutDoc) -> dict[str, list[tuple[str, str]]]:
     result: dict[str, list[tuple[str, str]]] = {
         "completion": [], "verification": [], "acceptance": [], "changed_files": [],
     }
-    for title, body, _heading in doc.sections:
+    parents: list[tuple[int, str, int]] = []
+    for title, body, heading_line in doc.sections:
+        depth = len(heading_line) - len(heading_line.lstrip("#"))
+        while parents and parents[-1][0] >= depth:
+            parents.pop()
         kind = _section_kind(title)
         if kind:
+            parents.append((depth, kind, len(result[kind])))
             result[kind].append((title, body))
+        elif parents:
+            _, parent, index = parents[-1]
+            if parent != "changed_files":
+                name, previous = result[parent][index]
+                result[parent][index] = (name, previous + body)
     for kind, sections in result.items():
         filled = [section for section in sections if section[1].strip() not in _UNFILLED_BODIES]
         if filled and len(filled) < len(sections):

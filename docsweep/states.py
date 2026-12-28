@@ -12,11 +12,31 @@ config の ``states:`` を唯一の正本とし、ここから
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import re
 
 from .i18n import MESSAGES, SUPPORTED_LANGS, current_lang, t, variants
 
 # サポートする検出言語（ラベル辞書のキー）。言語別 JSON のフォルダで決まる。
 LANGS = SUPPORTED_LANGS
+
+_SUFFIX_PREFIX_VERSION_RE = re.compile(
+    r"^(?:\d{4}[-/]\d{1,2}(?:[-/]\d{1,2})?|\d+|(?:v\d+|\d+\.(?:\d+|x))[a-z0-9_.+-]*)$"
+)
+_SUFFIX_PREFIX_WORDS = frozenset({"draft"})
+
+
+def _suffix_match_allowed(text: str, label: str) -> bool:
+    if not text.endswith(label) or len(text) <= len(label):
+        return False
+    if text[-len(label) - 1].isalnum():
+        return False
+    prefix = text[: -len(label)].strip(" \t-_")
+    for token in prefix.split():
+        token = token.rstrip(",:;")
+        if token in _SUFFIX_PREFIX_WORDS or _SUFFIX_PREFIX_VERSION_RE.match(token):
+            continue
+        return False
+    return True
 
 
 @dataclass(frozen=True)
@@ -114,7 +134,11 @@ class StateModel:
             return None
         text = token.strip().lower()
         pairs = sorted(
-            ((label.strip().lower(), code) for s in self.states for code, label in s.labels.items()),
+            (
+                (label.strip().lower(), code)
+                for s in self.states
+                for code, label in s.labels.items()
+            ),
             key=lambda pair: len(pair[0]),
             reverse=True,
         )
@@ -123,7 +147,7 @@ class StateModel:
                 continue
             if text == label:
                 return code
-            if text.endswith(label) and len(text) > len(label) and not text[-len(label) - 1].isalnum():
+            if _suffix_match_allowed(text, label):
                 return code
         return None
 
@@ -145,10 +169,8 @@ class StateModel:
         for alias in sorted(self._by_alias.keys(), key=len, reverse=True):
             if not alias:
                 continue
-            if text.endswith(alias) and len(text) > len(alias):
-                boundary = text[-len(alias) - 1]
-                if not boundary.isalnum():
-                    return self._by_alias[alias]
+            if _suffix_match_allowed(text, alias):
+                return self._by_alias[alias]
         return None
 
     @property

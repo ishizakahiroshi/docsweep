@@ -119,12 +119,14 @@ def archive_done(
     # 同一実行を識別する batch_id（Undo で逆引きするため）。dry_run でも一応振っておく。
     batch_id = new_batch_id()
     ref_moves: list[tuple[move_refs.Move, str, Path, str]] = []
+    candidates = []
+    archivable = _ARCHIVABLE_KEYS & config.state_model.archivable_keys
 
     for doc in scan_result.docs:
         rec = doc.record
         if target_paths is not None and rec.path not in target_paths:
             continue
-        if rec.state not in _ARCHIVABLE_KEYS:
+        if rec.state not in archivable:
             if target_paths is not None and rec.path in target_paths:
                 result.skipped.append(
                     ArchiveSkipEntry(
@@ -136,10 +138,17 @@ def archive_done(
                     )
                 )
             continue
+        if target_paths is None and not rec.auto_movable:
+            continue
+        candidates.append(doc)
+
+    preview_dsts: set[Path] = set()
+    for doc in candidates:
+        rec = doc.record
         try:
             _project_dir, root = _project_dir_for(doc, config)
             entry = archive_doc(
-                doc, config, dry_run=dry_run, batch_id=batch_id, rewrite_refs=False
+                doc, config, dry_run=dry_run, batch_id=batch_id, rewrite_refs=False, preview_dsts=preview_dsts
             )
         except (OSError, UnicodeError, ValueError) as exc:
             result.failed.append({"path": rec.path, "error": str(exc)})

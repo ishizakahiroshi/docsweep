@@ -97,6 +97,21 @@ def _preferred_newline(text: str) -> str:
     return "\n"
 
 
+class _FrontmatterLoader(yaml.SafeLoader):
+    """文書だけに適用し、設定などの YAML 読み込みは変えない。"""
+
+def _timestamp_or_text(loader: yaml.SafeLoader, node: yaml.ScalarNode):
+    try:
+        return loader.construct_yaml_timestamp(node)
+    except ValueError:
+        return loader.construct_scalar(node)
+
+_FrontmatterLoader.add_constructor("tag:yaml.org,2002:timestamp", _timestamp_or_text)
+
+def _load_frontmatter_yaml(text: str):
+    return yaml.load(text, Loader=_FrontmatterLoader)
+
+
 def read_frontmatter_text(text: str) -> tuple[dict, str]:
     """テキスト先頭の YAML frontmatter と残りの本文を返す。
 
@@ -110,7 +125,7 @@ def read_frontmatter_text(text: str) -> tuple[dict, str]:
         return {}, text
     body = parse_text[match.end():]
     try:
-        data = yaml.safe_load(match.group(1))
+        data = _load_frontmatter_yaml(match.group(1))
     except yaml.YAMLError:
         return {}, body
     if data is None:
@@ -135,7 +150,7 @@ def read_frontmatter(path: Path) -> dict | None:
     if match is None:
         return None
     try:
-        data = yaml.safe_load(match.group(1))
+        data = _load_frontmatter_yaml(match.group(1))
     except yaml.YAMLError:
         return None
     if data is None:
@@ -232,7 +247,7 @@ def _read_current(text: str, field: str) -> str | None:
     lm = line_re.search(inner)
     if not lm:
         return None
-    return (lm.group("value") or "").strip() or None
+    return lm.group("value").strip() or lm.group(0).rstrip("\r\n").partition(":")[2]
 
 
 def _block_list_end(inner: str, start: int) -> tuple[int, str] | None:
@@ -370,7 +385,7 @@ def update_frontmatter_field(
         )
     new_line = _format_value(field, new_value)
     text_before = Path(abs_path).open("r", encoding="utf-8", newline="").read()
-    old_raw = _read_current(text_before, field)
+    old_raw = (_read_current(text_before, field) or "").strip() or None
 
     block_items = (
         [str(item) for item in (new_value or [])]
