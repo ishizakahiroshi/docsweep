@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "3b684bf1dda433889087c8e6c7011a393093e4b9",
+    "commit": "3da5b63ba5e41780723deaa1516ae1e14f899edb",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 448,
-    "analyzed": 302,
+    "discovered": 449,
+    "analyzed": 303,
     "unresolved": 6,
     "unknown": 3,
     "unclaimed": 137,
@@ -9347,6 +9347,35 @@
         "summary": {
           "state": "value",
           "value": "``--root`` に作業 queue 自身を渡したとき、archive へ移す本実行を止める。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "tests/test_scan_archive.py",
+      "adapter": "python",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "作業中の文書の判定と、同名文書の保管先を合成した queue で確かめる。"
         },
         "authentication": {
           "state": "not_configured"

@@ -231,7 +231,8 @@ def _due_axis_counts(records: list[dict]) -> dict:
         except (TypeError, ValueError):
             continue
         delta = (today_d - dd).days
-        if delta == 0:
+        # 様子見の当日は _overdue_kind と同じく overdue_graduate にだけ数える。
+        if delta == 0 and d.get("state") != "watching":
             today_n += 1
         elif delta < 0:
             future_n += 1

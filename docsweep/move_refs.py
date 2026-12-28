@@ -45,12 +45,12 @@ from urllib.parse import quote, unquote
 
 from .archive import _move_log_lock, _now_iso, append_move_log
 from .atomic import ConflictError, write_atomic
-from .config import Config, archive_dir_for_project, project_work_settings, resolve_work_dir
+from .config import Config, project_work_settings, resolve_work_dir
 from .detect import mask_code_fences, mask_inline_code
 from .i18n import t
 from .models import MoveLogEntry
 from .queue_trust import trusted_queue_target
-from .scan import ALWAYS_SKIP_DIRS
+from .scan import ALWAYS_SKIP_DIRS, _archive_filter
 from .services.frontmatter import (
     LIST_FIELDS,
     _format_value,
@@ -227,7 +227,7 @@ class ProjectPaths:
             or trusted_queue_target(self.root, self.queue_logical, config) is not None
         )
         self.queue_rel = self.queue_logical.relative_to(self.root).as_posix()
-        self.archive_names = _archive_names(self.root, config)
+        self.is_archive = _archive_filter(self.root, config)
 
     def queue_parts(self, path: Path) -> tuple[str, ...] | None:
         """queue 内なら queue から見た相対パスの要素、queue の外なら ``None``。"""
@@ -248,20 +248,6 @@ class ProjectPaths:
             return real.relative_to(self.root).as_posix()
         except ValueError:
             return None
-
-
-def _archive_names(project_root: Path, config: Config) -> set[str]:
-    """queue を歩くときに刈り込む archive ディレクトリ名（``scan`` と同じく basename で判定）。"""
-    names = {"archive"}
-    for value in (
-        config.archive_dir,
-        archive_dir_for_project(project_root, config),
-        *(type_def.archive_dir for type_def in config.types),
-    ):
-        parts = [part for part in str(value or "").replace("\\", "/").split("/") if part]
-        if parts:
-            names.add(parts[-1])
-    return names
 
 
 def _rel_key(value: str) -> str | None:
@@ -772,10 +758,10 @@ def _iter_candidates(
                 found.setdefault(_path_key(candidate), candidate)
     if paths.queue_walkable and paths.queue_real.is_dir():
         for dirpath, dirnames, filenames in os.walk(paths.queue_real):
-            dirnames[:] = sorted(
-                d for d in dirnames if d not in ALWAYS_SKIP_DIRS and d not in paths.archive_names
-            )
             current = Path(dirpath)
+            dirnames[:] = sorted(
+                d for d in dirnames if d not in ALWAYS_SKIP_DIRS and not paths.is_archive(current / d)
+            )
             for filename in sorted(filenames):
                 if filename.lower().endswith(".md"):
                     candidate = current / filename
