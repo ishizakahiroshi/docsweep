@@ -184,7 +184,7 @@ def fix_conflicts(
                 continue
 
             # 現在の作業状態（新形式は docsweep_state、旧形式は status）と同値なら書かない。
-            current_raw = str(fm_state) if fm_state is not None else ""
+            current_raw = str(fm_state).strip() if fm_state is not None else ""
             if not current_raw and fm_status is not None and not is_okf_lifecycle_status(fm_status):
                 current_raw = str(fm_status)
             current_match = config.state_model.match(current_raw) if current_raw else None
@@ -216,7 +216,7 @@ def fix_conflicts(
             ))
         else:
             # 新形式は docsweep_state、旧形式だけ status を作業状態として読む。
-            raw = str(fm_state) if fm_state is not None else ""
+            raw = str(fm_state).strip() if fm_state is not None else ""
             if not raw and fm_status is not None and not is_okf_lifecycle_status(fm_status):
                 raw = str(fm_status)
             matched = config.state_model.match(raw) if raw else None

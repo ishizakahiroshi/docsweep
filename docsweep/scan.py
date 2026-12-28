@@ -9,12 +9,21 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from fnmatch import fnmatch
 from pathlib import Path
 
-from .config import Config, TypeDef, project_work_settings, resolve_work_dir
+from .config import (
+    Config,
+    TypeDef,
+    archive_partition_for_project,
+    archive_route_for_project,
+    project_work_settings,
+    release_tracking_for_project,
+    resolve_work_dir,
+)
 from .detect import Detection, detect_status, extract_summary
 from .i18n import t
 from .models import FileRecord
@@ -120,19 +129,60 @@ def _is_followable_queue_link(
         return False
 
 
-def scan_root(root: Path, config: Config) -> list[ScannedDoc]:
-    """1 つのスキャンルート配下を走査し ScannedDoc のリストを返す。"""
-    root = root.resolve()
-    if not root.is_dir():
-        return []
+def _dir_key(path: Path) -> str:
+    return os.path.normcase(os.path.abspath(path))
 
+
+def _project_archive_dirs(project_root: Path, config: Config) -> tuple[set[str], set[str], bool]:
+    """プロジェクト自身の設定で決まる archive の場所を返す（降りないフォルダ, 版の箱が並ぶ親）。
+
+    archive 先はプロジェクトごとに違うので、起動時に読んだ設定の名前だけで除くと、移した文書を
+    次の走査でまた拾う。別のプロジェクトの同じ名前のフォルダを落とさないよう、実際のパスで持つ。
+    作業 queue を含む場所（``archive_dir: docs`` など）は除かない。queue ごと見えなくなるため。
+    移す段階で拒む場所（``../other/docs/local`` のように project の外を指す設定）も除かない。
+    clone した他人の設定ひとつで、別のプロジェクトの文書が一覧から消えるため。
+    """
+    try:
+        route = archive_route_for_project(project_root, config)
+        archive_dir = route.archive_dir
+        queue = resolve_work_dir(project_root, project_work_settings(project_root, config)[0])
+        by_release = (
+            release_tracking_for_project(config, project_root).enabled
+            and archive_partition_for_project(config, project_root) == "release"
+        )
+    except (OSError, ValueError):
+        return set(), set(), False  # 壊れた設定は、文書を移す段階で失敗として出る
+    versioned = bool(
+        _RELEASE_ARCHIVE_BUCKET_RE.fullmatch(archive_dir.replace("\\", "/").rstrip("/").split("/")[-1])
+    )
+    target = project_root / archive_dir
+    if versioned and by_release:
+        target = target.parent
+    skip: set[str] = set()
+    box_parents: set[str] = set()
+    # queue を link で外へ出しているときは、字面と実体のどちらかが中にあれば queue を含む場所。
+    queues = (queue, queue.resolve())
+    for base in (target, target.resolve()):
+        base = Path(os.path.abspath(base))
+        if not any(queue_dir.is_relative_to(base) for queue_dir in queues):
+            skip.add(_dir_key(base))
+        if versioned and not by_release:
+            box_parents.add(_dir_key(base.parent))
+    return skip, box_parents, route.source == "explicit_project"
+
+
+def _archive_names(config: Config, *, project_override: bool) -> set[str]:
+    """走査で中へ降りない archive フォルダの名前。"""
     # 枝刈り対象 archive ディレクトリ名。グローバル＋全 type 別 archive_dir の「末尾セグメント」を
     # 集合化する。ネスト指定（例 "docs/archive"）は末尾 "archive" だけを刈り、中間の "docs"
     # ツリー全体を誤って消さない。各プロジェクトの archive/ は任意の深さに出るため basename 判定。
-    archive_names = set()
-    for ad in (config.archive_dir, *(type_def.archive_dir for type_def in config.types)):
+    # 「archive」という名前は、設定がどうであっても除く（archive 先を変えたあとの古い archive も拾わない）。
+    archive_names = {"archive"}
+    # project の設定を起動時に読んだ場合も、その保管先は _project_archive_dirs のパスで除く。
+    global_dir = None if project_override else config.archive_dir
+    for ad in (global_dir, *(type_def.archive_dir for type_def in config.types)):
         if ad:
-            seg = ad.strip("/").split("/")
+            seg = ad.replace("\\", "/").strip("/").split("/")
             if seg and seg[-1]:
                 archive_names.add(seg[-1])
                 # A legacy release config may point at archive/v0.9.x while
@@ -144,6 +194,38 @@ def scan_root(root: Path, config: Config) -> list[ScannedDoc]:
                     and _RELEASE_ARCHIVE_BUCKET_RE.fullmatch(seg[-1])
                 ):
                     archive_names.add(seg[-2])
+    return archive_names
+
+
+def _archive_filter(project_root: Path, config: Config) -> Callable[[Path], bool]:
+    """単一プロジェクトの走査で、保管先の入口を scan_root と同じ規則で除く。"""
+    archive_paths, box_parents, project_override = _project_archive_dirs(project_root, config)
+    names = _archive_names(config, project_override=project_override)
+
+    def is_archive(path: Path) -> bool:
+        return (
+            path.name in names or _dir_key(path) in archive_paths
+            or (_dir_key(path.parent) in box_parents and bool(_RELEASE_ARCHIVE_BUCKET_RE.fullmatch(path.name)))
+        )
+
+    return is_archive
+
+
+def scan_root(root: Path, config: Config) -> list[ScannedDoc]:
+    """1 つのスキャンルート配下を走査し ScannedDoc のリストを返す。"""
+    root = root.resolve()
+    if not root.is_dir():
+        return []
+
+    archive_cache: dict[Path, Callable[[Path], bool]] = {}
+
+    def is_archive(path: Path, current: Path) -> bool:
+        project_root = detect_project_root(current, root, config.project_markers, proj_cache, aliases)
+        check = archive_cache.get(project_root)
+        if check is None:
+            check = _archive_filter(project_root, config)
+            archive_cache[project_root] = check
+        return check(path)
     base_patterns = list(config.ignore)
     if config.use_gitignore:
         base_patterns += _read_gitignore(root)
@@ -159,7 +241,7 @@ def scan_root(root: Path, config: Config) -> list[ScannedDoc]:
         # ディレクトリ枝刈り（archive・常時除外・queue 以外の symlink・ignore）。
         pruned: list[str] = []
         for d in dirnames:
-            if d in ALWAYS_SKIP_DIRS or d in archive_names:
+            if d in ALWAYS_SKIP_DIRS or is_archive(cur / d, cur):
                 continue
             child_rel = f"{rel_dir}/{d}".lstrip("/") if rel_dir != "." else d
             child_path = cur / d

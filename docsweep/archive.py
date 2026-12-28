@@ -38,17 +38,16 @@ def _now_iso() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
-def dedupe_path(dst: Path) -> Path:
-    """衝突時に stem に _2, _3... を付けて空きパスを返す。"""
-    if not dst.exists():
-        return dst
-    stem, suffix, parent = dst.stem, dst.suffix, dst.parent
+def dedupe_path(dst: Path, *, reserved: set[Path] | None = None) -> Path:
+    """実在する名前と、同じ下見で決まった名前を避けて _2, _3... を付ける。"""
+    candidate = dst
     n = 2
-    while True:
-        cand = parent / f"{stem}_{n}{suffix}"
-        if not cand.exists():
-            return cand
+    while candidate.exists() or (reserved is not None and candidate in reserved):
+        candidate = dst.with_name(f"{dst.stem}_{n}{dst.suffix}")
         n += 1
+    if reserved is not None:
+        reserved.add(candidate)
+    return candidate
 
 
 def _reserve_destination(dst: Path) -> Path:
@@ -132,6 +131,7 @@ def archive_file(
     dry_run: bool = False,
     batch_id: str | None = None,
     strict_collision: bool = False,
+    preview_dsts: set[Path] | None = None,
 ) -> Path:
     """src を project_dir/<archive_dir>/ へ移送し、移動ログに記録する。移送先を返す。
 
@@ -141,7 +141,7 @@ def archive_file(
     dest_dir = (project_dir / archive_dir).resolve()
 
     if dry_run:
-        return dedupe_path(dest_dir / src.name)
+        return dedupe_path(dest_dir / src.name, reserved=preview_dsts)
 
     dest_dir.mkdir(parents=True, exist_ok=True)
     requested = dest_dir / src.name

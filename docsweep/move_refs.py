@@ -49,7 +49,7 @@ from .config import Config, archive_dir_for_project, project_work_settings, reso
 from .detect import mask_code_fences, mask_inline_code
 from .i18n import t
 from .models import MoveLogEntry
-from .scan import ALWAYS_SKIP_DIRS
+from .scan import ALWAYS_SKIP_DIRS, _archive_filter
 from .services.frontmatter import (
     LIST_FIELDS,
     _format_value,
@@ -219,7 +219,7 @@ class ProjectPaths:
         self.queue_logical = resolve_work_dir(self.root, work_dir)
         self.queue_real = self.queue_logical.resolve()
         self.queue_rel = self.queue_logical.relative_to(self.root).as_posix()
-        self.archive_names = _archive_names(self.root, config)
+        self.is_archive = _archive_filter(self.root, config)
 
     def queue_parts(self, path: Path) -> tuple[str, ...] | None:
         """queue 内なら queue から見た相対パスの要素、queue の外なら ``None``。"""
@@ -760,10 +760,10 @@ def _iter_candidates(
                 found.setdefault(_path_key(candidate), candidate)
     if paths.queue_real.is_dir():
         for dirpath, dirnames, filenames in os.walk(paths.queue_real):
-            dirnames[:] = sorted(
-                d for d in dirnames if d not in ALWAYS_SKIP_DIRS and d not in paths.archive_names
-            )
             current = Path(dirpath)
+            dirnames[:] = sorted(
+                d for d in dirnames if d not in ALWAYS_SKIP_DIRS and not paths.is_archive(current / d)
+            )
             for filename in sorted(filenames):
                 if filename.lower().endswith(".md"):
                     candidate = current / filename

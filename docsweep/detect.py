@@ -16,10 +16,10 @@ from .config import TypeDef
 from .doc_vocab import variants
 from .i18n import current_lang, t
 from .okf import is_okf_lifecycle_status
-from .services.frontmatter import read_frontmatter_text
+from .services.frontmatter import _load_frontmatter_yaml, read_frontmatter_text
 from .states import StateModel
 
-_H1_RE = re.compile(r"^#\s+(.*)$", re.MULTILINE)
+_H1_RE = re.compile(r"^#[^\S\r\n]+(.*)$", re.MULTILINE)
 _H1_LABEL_RE = re.compile(r"^\[([^\]]+)\]\s*(.*)$")
 # fenced code block の開始/終了マーカー（``` か ~~~ が 3 個以上・先頭インデント許容）。
 _FENCE_TOKEN_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
@@ -60,10 +60,10 @@ def mask_code_fences(text: str) -> str:
         if not in_fence:
             if m:
                 in_fence = True
-                marker = m.group(1)[0]
+                marker = m.group(1)
                 lines[i] = " " * len(line)
         else:
-            closing = bool(m and m.group(1)[0] == marker)
+            closing = bool(m and m.group(1).startswith(marker) and not line[m.end():].strip())
             lines[i] = " " * len(line)
             if closing:
                 in_fence = False
@@ -137,7 +137,7 @@ def _parse_frontmatter_dict(text: str) -> dict | None:
     if yaml_body is None:
         return None
     try:
-        data = yaml.safe_load(yaml_body) or {}
+        data = _load_frontmatter_yaml(yaml_body) or {}
     except yaml.YAMLError:
         return None
     if not isinstance(data, dict):
@@ -238,55 +238,37 @@ def _extract_okf_fields(data: dict | None) -> dict:
     }
 
 
-def _detect_frontmatter(text: str, sm: StateModel) -> str | None:
-    data = _parse_frontmatter_dict(text)
-    if not data:
-        return None
-    docsweep_state = data.get("docsweep_state")
-    if docsweep_state is not None:
-        s = sm.match(str(docsweep_state))
-        return s.key if s else None
+def frontmatter_state(data: dict, sm: StateModel) -> tuple[str, str | None]:
+    """作業状態の読み書き先と現在のキー。空欄なら旧 status に戻る。"""
+    value = data.get("docsweep_state")
+    if value is not None and str(value).strip():
+        state = sm.match(str(value))
+        return "docsweep_state", state.key if state else None
     status = data.get("status")
-    if status is None:
-        return None
-    # OKF v0.2 `status` is lifecycle, not docsweep's work state.  A legacy
-    # docsweep state is still accepted when it is not one of the lifecycle
-    # values.
-    if is_okf_lifecycle_status(status):
-        return None
-    s = sm.match(str(status))
-    return s.key if s else None
+    if status is not None and not is_okf_lifecycle_status(status):
+        state = sm.match(str(status))
+        if state:
+            return "status", state.key
+    return "docsweep_state", None
 
-
-def _extract_due(text: str) -> tuple[str | None, bool]:
-    """frontmatter から due: YYYY-MM-DD を抽出する。
-
-    Returns:
-        (due_str, parse_error)
-        due_str  — "YYYY-MM-DD" 文字列（due フィールドが無い場合は None）
-        parse_error — due フィールドは存在するが YYYY-MM-DD に変換できない場合 True
-    """
-    data = _parse_frontmatter_dict(text)
-    if not data or "due" not in data:
+def _extract_due(data: dict) -> tuple[str | None, bool]:
+    if "due" not in data or data["due"] is None:
         return None, False
     raw = data["due"]
-    if raw is None:
-        return None, False
-    # PyYAML は date と timestamp をそれぞれ date/datetime に自動変換する。
-    # due は日単位の契約なので、timestamp は同じ日の date へ正規化する。
     if isinstance(raw, datetime):
         return raw.date().isoformat(), False
     if isinstance(raw, date):
         return raw.isoformat(), False
-    # 文字列で来た場合は YYYY-MM-DD 形式かチェックする。
-    s = str(raw).strip()
+    value = str(raw).strip()
+    if not value:
+        return None, False
     import re as _re
-    if _re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
+    if _re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
         try:
-            date.fromisoformat(s)
+            date.fromisoformat(value)
         except ValueError:
             return None, True
-        return s, False
+        return value, False
     return None, True
 
 
@@ -330,15 +312,14 @@ def detect_status(
         text = text[1:]
     parse_error = False
 
-    fm = _detect_frontmatter(text, sm)
+    fm_dict = _parse_frontmatter_dict(text) or {}
+    field, fm = frontmatter_state(fm_dict, sm)
     # Parse the complete frontmatter first.  Only H1/meta scanning is bounded;
     # a long tags/description field must not hide a policy or state at the end
     # of the closing fence.
     h1_key, h1_token, title = _detect_h1(_read_head(text), sm)
     fn = _detect_filename(filename, sm, _type.name if _type else None)
-    due, due_parse_error = _extract_due(text)
-
-    fm_dict = _parse_frontmatter_dict(text)
+    due, due_parse_error = _extract_due(fm_dict)
     okf = _extract_okf_fields(fm_dict)
     warnings: list[str] = []
 
@@ -418,7 +399,7 @@ def detect_status(
         released_in=okf["released_in"],
         state_field=(
             "docsweep_state" if docsweep_state else
-            "legacy status" if legacy_status else
+            "legacy status" if field == "status" else
             "h1" if h1_key is not None else
             "filename" if fn is not None else
             None

@@ -49,7 +49,7 @@ def classify(doc: ScannedDoc, config: Config) -> None:
     det = doc.detection
     flags: list[str] = []
 
-    if det.parse_error or rec.state is None:
+    if det.parse_error or rec.state is None or det.conflict:
         flags.append(Flag.NEEDS_FIX.value)
     if det.conflict:
         flags.append(Flag.CONFLICT.value)
@@ -72,7 +72,7 @@ def classify(doc: ScannedDoc, config: Config) -> None:
     # due 超過フラグ（due だけでは archive しない — 第2軸は気づきと明示操作の絞り込み）。
     if rec.due_parse_error:
         flags.append(Flag.DUE_PARSE_ERROR.value)
-    elif rec.due and rec.state not in {"done", "discarded"}:
+    elif rec.due and rec.state not in {None, "done", "discarded"}:
         try:
             due_date = date.fromisoformat(rec.due)
             if rec.state == "watching":
@@ -522,6 +522,7 @@ def auto_sweep(
     )
     if plans and not dry_run:
         _snapshot(plans, candidates, config, held_paths)
+    preview_dsts: set[Path] = set()
     for doc in candidates:
         rec = doc.record
         if _is_held(rec, held_paths):
@@ -532,7 +533,7 @@ def auto_sweep(
             dst = archive_file(
                 src=Path(rec.path), project_dir=project_dir, archive_dir=archive_dir,
                 root=root, project=rec.project, status=rec.state, dry_run=dry_run,
-                batch_id=batch_id,
+                batch_id=batch_id, preview_dsts=preview_dsts,
             )
         except (OSError, UnicodeError, ValueError) as exc:
             failed.append({"path": rec.path, "error": str(exc)})
@@ -559,7 +560,7 @@ def auto_sweep(
 
 def archive_doc(
     doc: ScannedDoc, config: Config, *, dry_run: bool = False, batch_id: str | None = None,
-    strict_collision: bool = False, rewrite_refs: bool = True,
+    strict_collision: bool = False, rewrite_refs: bool = True, preview_dsts: set[Path] | None = None,
 ) -> MoveLogEntry:
     """1 ファイルを（ラベル書換なしで）そのまま archive へ移送する。
 
@@ -571,7 +572,7 @@ def archive_doc(
     dst = archive_file(
         src=Path(rec.path), project_dir=project_dir, archive_dir=_archive_dir_for(doc, config),
         root=root, project=rec.project, status=rec.state, op="archive", dry_run=dry_run,
-        batch_id=batch_id, strict_collision=strict_collision,
+        batch_id=batch_id, strict_collision=strict_collision, preview_dsts=preview_dsts,
     )
     if rewrite_refs and not dry_run:
         move_refs.rewrite_refs(
@@ -582,6 +583,14 @@ def archive_doc(
         ts="", op="archive", project=rec.project, status=rec.state,
         src=rec.path, dst=dst.as_posix(), batch_id=batch_id,
     )
+
+
+def _check_archive_state(config: Config, key: str) -> None:
+    target = config.state_model.by_key(key)
+    if target is None:
+        raise ValueError(t("engine.unknown_to_state", state=key))
+    if not target.archive:
+        raise ValueError(t("services_archive.skip_not_archivable", label=key))
 
 
 def promote_state(
@@ -597,6 +606,7 @@ def promote_state(
     """
     if due_expired_only and from_state != "watching":
         raise ValueError(t("engine.due_expired_requires_watching"))
+    _check_archive_state(config, to_state)
     result = run_scan(config)
     sm = config.state_model
     target = sm.by_key(to_state)
@@ -624,6 +634,7 @@ def promote_state(
     )
     if plans and not dry_run:
         _snapshot(plans, candidates, config, held_paths)
+    preview_dsts: set[Path] = set()
     for doc in candidates:
         rec = doc.record
         if _is_held(rec, held_paths):
@@ -633,7 +644,7 @@ def promote_state(
             # 種別と状態の組み合わせは dry-run でも検証する。ここを本実行だけに置くと、
             # 下見が「移送できる」と予告した文書を本実行が拒否し、予告と結果が食い違う
             # （2026-09-11 実測: 予告 9 件に対し実移送 7 件。pending 種別は done へ遷移できない）。
-            validate_state_transition(rec.type, to_state)
+            _check_doc_state(doc, to_state)
             status_change: UpdateStatusResult | None = (
                 None if dry_run else _update_doc_state(doc, to_state, config)
             )
@@ -641,7 +652,7 @@ def promote_state(
                 src=Path(rec.path), project_dir=project_dir,
                 archive_dir=_archive_dir_for(doc, config), root=root,
                 project=rec.project, status=to_state, op="promote", dry_run=dry_run,
-                batch_id=batch_id,
+                batch_id=batch_id, preview_dsts=preview_dsts,
             )
         except (OSError, UnicodeError, ValueError) as exc:
             failed.append({"path": rec.path, "error": str(exc)})
@@ -879,10 +890,11 @@ def _check_doc_state(
     run refuses, with the same message (2026-10-29: ``relabel --to done --dry-run``
     on a pending file reported success and the real run exited 2).
     """
-    if allow_type_override:
-        return
     try:
-        validate_state_transition(doc.record.type, target_key)
+        if not allow_type_override:
+            validate_state_transition(doc.record.type, target_key)
+        if _H1_RE.search(mask_code_fences(doc.text.removeprefix("\ufeff"))) is None:
+            raise ValueError(t("services_status.h1_not_found", path=doc.record.path))
     except ValueError as exc:
         raise ValueError(
             t("engine.state_update_failed", path=doc.record.path, error=exc)
@@ -966,11 +978,10 @@ def apply_action(
         if plans and not dry_run:
             _snapshot(plans, [doc], config, held_paths)
         target_key = "discarded" if action == Action.DISCARD.value else "done"
-        st = sm.by_key(target_key)
-        if st:
-            _check_doc_state(doc, target_key, allow_type_override=allow_type_override)
+        _check_archive_state(config, target_key)
+        _check_doc_state(doc, target_key, allow_type_override=allow_type_override)
         status_change: UpdateStatusResult | None = None
-        if st and not dry_run:
+        if not dry_run:
             # ラベルを書き換えられない（H1 が無い/読めない）まま移送すると、配置と
             # frontmatter が矛盾した archive ファイルになるため共通状態経路を先に通す。
             status_change = _update_doc_state(
