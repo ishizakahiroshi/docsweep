@@ -97,6 +97,25 @@ def _preferred_newline(text: str) -> str:
     return "\n"
 
 
+class _FrontmatterLoader(yaml.SafeLoader):
+    """文書だけに適用し、設定などの YAML 読み込みは変えない。"""
+
+
+def _timestamp_or_text(loader: yaml.SafeLoader, node: yaml.ScalarNode):
+    try:
+        return loader.construct_yaml_timestamp(node)
+    except ValueError:
+        # 存在しない日付も引用符付きと同じく文字列で渡し、due の検査に任せる。
+        return loader.construct_scalar(node)
+
+
+_FrontmatterLoader.add_constructor("tag:yaml.org,2002:timestamp", _timestamp_or_text)
+
+
+def _load_frontmatter_yaml(text: str):
+    return yaml.load(text, Loader=_FrontmatterLoader)
+
+
 def read_frontmatter_text(text: str) -> tuple[dict, str]:
     """テキスト先頭の YAML frontmatter と残りの本文を返す。
 
@@ -110,7 +129,7 @@ def read_frontmatter_text(text: str) -> tuple[dict, str]:
         return {}, text
     body = parse_text[match.end():]
     try:
-        data = yaml.safe_load(match.group(1))
+        data = _load_frontmatter_yaml(match.group(1))
     except yaml.YAMLError:
         return {}, body
     if data is None:
@@ -135,7 +154,7 @@ def read_frontmatter(path: Path) -> dict | None:
     if match is None:
         return None
     try:
-        data = yaml.safe_load(match.group(1))
+        data = _load_frontmatter_yaml(match.group(1))
     except yaml.YAMLError:
         return None
     if data is None:
@@ -236,7 +255,8 @@ def _read_current(text: str, field: str) -> str | None:
     lm = line_re.search(inner)
     if not lm:
         return None
-    return (lm.group("value") or "").strip() or None
+    # 空欄も undo で元の空白ごと復元する。行が無かったときだけ None を返す。
+    return lm.group("value").strip() or lm.group(0).rstrip("\r\n").partition(":")[2]
 
 
 def _block_list_end(inner: str, start: int) -> tuple[int, str] | None:
@@ -309,14 +329,14 @@ def _check_top_level_value(inner_before: str, inner_after: str, field: str, writ
     書き込まずに止める。
     """
     try:
-        before = yaml.safe_load(inner_before)
+        before = _load_frontmatter_yaml(inner_before)
     except yaml.YAMLError:
         return
     if before is not None and not isinstance(before, dict):
         return
     try:
-        after = yaml.safe_load(inner_after)
-        expected = yaml.safe_load(written)
+        after = _load_frontmatter_yaml(inner_after)
+        expected = _load_frontmatter_yaml(written)
     except yaml.YAMLError:
         after = expected = None
     if (
@@ -420,7 +440,7 @@ def update_frontmatter_field(
         )
     new_line = _format_value(field, new_value)
     text_before = Path(abs_path).open("r", encoding="utf-8", newline="").read()
-    old_raw = _read_current(text_before, field)
+    old_raw = (_read_current(text_before, field) or "").strip() or None
 
     block_items = (
         [str(item) for item in (new_value or [])]

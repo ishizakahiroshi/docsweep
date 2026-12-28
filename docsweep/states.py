@@ -23,7 +23,10 @@ LANGS = SUPPORTED_LANGS
 # ``[draft 計画]`` の注釈）。否定語を並べて弾くのではなく、受ける形だけを並べる。
 # ``[Not Done]`` ``[Partially done]`` ``[未 完了]`` は前置きがここに無いので状態にしない
 # （完了扱いで自動 archive されるより、要修正として人に見せる方が安全）。
-_SUFFIX_PREFIX_VERSION_RE = re.compile(r"^v?\d[\w.\-+/]*$")
+# 「1/2 Done」「1件未 完了」などの進捗は版に含めない。日付の / は年から始まる形だけ。
+_SUFFIX_PREFIX_VERSION_RE = re.compile(
+    r"^(?:\d{4}[-/]\d{1,2}(?:[-/]\d{1,2})?|\d+|(?:v\d+|\d+\.(?:\d+|x))[a-z0-9_.+-]*)$"
+)
 _SUFFIX_PREFIX_WORDS = frozenset({"draft"})
 
 

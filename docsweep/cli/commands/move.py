@@ -55,7 +55,12 @@ def _git_tracked(paths: ProjectPaths, source: Path) -> bool | None:
 
 
 def _in_archive(parts: tuple[str, ...], paths: ProjectPaths) -> bool:
-    return any(part in paths.archive_names for part in parts)
+    folder = paths.queue_real
+    for part in parts:
+        folder /= part
+        if paths.is_archive(folder):
+            return True
+    return False
 
 
 def _plan_moves(

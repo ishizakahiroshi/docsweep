@@ -12,7 +12,7 @@ import os
 import re
 import sqlite3
 import sys
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from fnmatch import fnmatch
@@ -248,7 +248,9 @@ def _archive_names(config: Config) -> set[str]:
     # ツリー全体を誤って消さない。各プロジェクトの archive/ は任意の深さに出るため basename 判定。
     # 「archive」という名前は、設定がどうであっても除く（archive 先を変えたあとの古い archive も拾わない）。
     archive_names = {"archive"}
-    for ad in (config.archive_dir, *(type_def.archive_dir for type_def in config.types)):
+    # project の設定を起動時に読んだ場合も、その保管先は _project_archive_dirs のパスで除く。
+    global_dir = config.archive_dir if config.archive_dir_from_global or not config.archive_dir_explicit else None
+    for ad in (global_dir, *(type_def.archive_dir for type_def in config.types)):
         if ad:
             seg = ad.strip("/").split("/")
             if seg and seg[-1]:
@@ -265,16 +267,27 @@ def _archive_names(config: Config) -> set[str]:
     return archive_names
 
 
-def _is_in_archive(folder: Path, project_root: Path, root: Path, config: Config) -> bool:
-    """``folder`` が ``project_root`` の archive か、その中か（``scan_root`` の枝刈りと同じ規則）。"""
+def _archive_filter(project_root: Path, config: Config) -> Callable[[Path], bool]:
+    """単一プロジェクトの走査で、保管先の入口を scan_root と同じ規則で除く。"""
     names = _archive_names(config)
     archive_paths, box_parents = _project_archive_dirs(project_root, config)
+
+    def is_archive(path: Path) -> bool:
+        return (
+            path.name in names or _dir_key(path) in archive_paths
+            or (_dir_key(path.parent) in box_parents and bool(_RELEASE_ARCHIVE_BUCKET_RE.fullmatch(path.name)))
+        )
+
+    return is_archive
+
+
+def _is_in_archive(folder: Path, project_root: Path, root: Path, config: Config) -> bool:
+    """``folder`` が ``project_root`` の archive か、その中か（``scan_root`` の枝刈りと同じ規則）。"""
+    is_archive = _archive_filter(project_root, config)
     for path in (folder, *folder.parents):
         if path in (project_root, root):
             return False
-        if path.name in names or _dir_key(path) in archive_paths:
-            return True
-        if _dir_key(path.parent) in box_parents and _RELEASE_ARCHIVE_BUCKET_RE.fullmatch(path.name):
+        if is_archive(path):
             return True
     return False
 

@@ -31,10 +31,10 @@ from typing import Callable, Iterable
 
 from .archive import new_batch_id
 from .config import Config
-from .engine import ScanResult, apply_action, archive_doc, run_scan
+from .detect import frontmatter_state
+from .engine import ScanResult, _check_archive_state, apply_action, archive_doc, run_scan
 from .i18n import t
 from .models import Action, Flag
-from .okf import is_okf_lifecycle_status
 from .scan import ScannedDoc
 from .services.frontmatter import read_frontmatter, update_frontmatter_field
 from .states import StateModel
@@ -125,16 +125,7 @@ def _update_frontmatter_status(
         return False
     if data is None:
         return False
-    field = "docsweep_state"
-    if "docsweep_state" not in data:
-        raw_status = data.get("status")
-        matcher = state_model or StateModel()
-        if (
-            raw_status is not None
-            and not is_okf_lifecycle_status(raw_status)
-            and matcher.match(str(raw_status)) is not None
-        ):
-            field = "status"
+    field, _ = frontmatter_state(data, state_model or StateModel())
     try:
         update_frontmatter_field(path, field, new_status)
     except (OSError, UnicodeDecodeError, ValueError):
@@ -183,6 +174,12 @@ def apply_decision(
         return DecisionResult(
             path=rec.path, decision=decision, action=None, archived=False, error=err
         )
+
+    if decision in {KEY_DONE, KEY_DISCARD} and rec.docsweep_policy != "never_archive":
+        try:
+            _check_archive_state(config, "done" if decision == KEY_DONE else "discarded")
+        except ValueError as exc:
+            return DecisionResult(path=rec.path, decision=decision, action=None, archived=False, error=str(exc))
 
     if decision == KEY_DONE:
         # 様子見 → 完了昇格は PROMOTE、その他終端化は手動 relabel + archive。
